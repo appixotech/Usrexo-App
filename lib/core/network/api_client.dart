@@ -3,10 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../storage/token_storage.dart';
 
 class ApiConfig {
-  // Override at build time with: --dart-define=API_BASE_URL=https://api.usrexo.in/api/v1
+  // Override at build time with: --dart-define=API_BASE_URL=http://localhost:4000/api/v1
   static const String baseUrl = String.fromEnvironment(
     'API_BASE_URL',
-    defaultValue: 'http://localhost:4000/api/v1',
+    defaultValue: 'https://usrexo-backend.onrender.com/api/v1',
   );
 }
 
@@ -29,8 +29,8 @@ final dioProvider = Provider<Dio>((ref) {
   final storage = ref.watch(tokenStorageProvider);
   final dio = Dio(BaseOptions(
     baseUrl: ApiConfig.baseUrl,
-    connectTimeout: const Duration(seconds: 10),
-    receiveTimeout: const Duration(seconds: 15),
+    connectTimeout: const Duration(seconds: 25),
+    receiveTimeout: const Duration(seconds: 30),
     headers: const {'Content-Type': 'application/json'},
   ));
 
