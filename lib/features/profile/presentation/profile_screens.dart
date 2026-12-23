@@ -5,7 +5,10 @@ import '../../../core/network/api_client.dart';
 import '../../../core/theme/usrexo_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
 import '../../auth/providers/auth_provider.dart';
+import '../../bookings/providers/bookings_provider.dart';
+import '../../chat/presentation/chat_screens.dart';
 import '../../home/data/home_repository.dart';
+import '../../owner/providers/owner_provider.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -105,8 +108,12 @@ class ProfileScreen extends ConsumerWidget {
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(foregroundColor: Colors.redAccent),
           onPressed: () async {
+            ref.invalidate(renterBookingsProvider);
+            ref.invalidate(ownerBookingsProvider);
+            ref.invalidate(ownerListingsProvider);
+            ref.invalidate(ownerEarningsProvider);
+            ref.invalidate(conversationsProvider);
             await ref.read(authProvider.notifier).logout();
-            if (context.mounted) context.go('/login');
           },
           icon: const Icon(Icons.logout_rounded),
           label: const Text('Log out'),
@@ -312,6 +319,7 @@ class _HelpSupportScreenState extends ConsumerState<HelpSupportScreen> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: UsrexoColors.orange),
             onPressed: () async {
+              final messenger = ScaffoldMessenger.of(context);
               await ref.read(dioProvider).post('/reports', data: {
                 'targetType': 'USER',
                 'targetId': 'support',
@@ -319,10 +327,9 @@ class _HelpSupportScreenState extends ConsumerState<HelpSupportScreen> {
                 'reason': _subject,
                 'description': _descCtrl.text.trim().isEmpty ? _subject : _descCtrl.text.trim(),
               });
+              if (!mounted) return;
               _descCtrl.clear();
-              if (context.mounted) {
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Support ticket submitted to Usrexo Admin')));
-              }
+              messenger.showSnackBar(const SnackBar(content: Text('Support ticket submitted to Usrexo Admin')));
             },
             child: const Text('Submit Support Ticket'),
           ),

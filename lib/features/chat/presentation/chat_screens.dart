@@ -210,13 +210,12 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
 
   void _scrollToBottom() {
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_scrollCtrl.hasClients) {
-        _scrollCtrl.animateTo(
-          _scrollCtrl.position.maxScrollExtent,
-          duration: const Duration(milliseconds: 220),
-          curve: Curves.easeOut,
-        );
-      }
+      if (!mounted || !_scrollCtrl.hasClients) return;
+      _scrollCtrl.animateTo(
+        _scrollCtrl.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOut,
+      );
     });
   }
 
@@ -236,6 +235,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     _typingTimer?.cancel();
     _socket?.emit('typing', {'conversationId': widget.conversationId, 'isTyping': false});
 
+    final messenger = ScaffoldMessenger.of(context);
     try {
       if (_socket != null && _socketConnected) {
         _socket!.emitWithAck(
@@ -247,7 +247,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
               _ctrl.clear();
               ref.invalidate(conversationsProvider);
             } else {
-              ScaffoldMessenger.of(context).showSnackBar(
+              messenger.showSnackBar(
                 SnackBar(content: Text((resp is Map ? resp['error'] : null)?.toString() ?? 'Send failed')),
               );
             }
@@ -260,7 +260,8 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
           data: {'text': text},
         );
         final msg = Map<String, dynamic>.from(res.data as Map);
-        if (mounted && !_liveMessages.any((m) => m['id']?.toString() == msg['id']?.toString())) {
+        if (!mounted) return;
+        if (!_liveMessages.any((m) => m['id']?.toString() == msg['id']?.toString())) {
           setState(() => _liveMessages.add(msg));
         }
         _ctrl.clear();
@@ -269,7 +270,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(extractApiError(e))));
+        messenger.showSnackBar(SnackBar(content: Text(extractApiError(e))));
       }
     } finally {
       if (mounted) setState(() => _sending = false);

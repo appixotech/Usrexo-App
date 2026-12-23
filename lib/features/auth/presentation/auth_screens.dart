@@ -8,19 +8,12 @@ import '../../../core/widgets/common_widgets.dart';
 import '../data/auth_repository.dart';
 import '../providers/auth_provider.dart';
 
-class SplashScreen extends ConsumerWidget {
+class SplashScreen extends StatelessWidget {
   const SplashScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final session = ref.watch(authProvider);
-    if (session.initialized) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!context.mounted) return;
-        context.go(session.authenticated ? '/home' : '/onboarding');
-      });
-    }
-
+  Widget build(BuildContext context) {
+    // GoRouter's redirect handles moving away from /splash once authProvider initializes.
     return Scaffold(
       backgroundColor: UsrexoColors.navy,
       body: Center(
@@ -206,9 +199,9 @@ class _LoginOtpScreenState extends ConsumerState<LoginOtpScreen> {
     });
     try {
       await ref.read(authRepositoryProvider).requestOtp(_phoneCtrl.text.trim());
-      setState(() => _otpSent = true);
+      if (mounted) setState(() => _otpSent = true);
     } catch (e) {
-      setState(() => _error = extractApiError(e));
+      if (mounted) setState(() => _error = extractApiError(e));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -221,12 +214,12 @@ class _LoginOtpScreenState extends ConsumerState<LoginOtpScreen> {
     });
     try {
       final res = await ref.read(authRepositoryProvider).verifyOtp(_phoneCtrl.text.trim(), _otpCtrl.text.trim());
-      final user = Map<String, dynamic>.from(res['user'] as Map);
-      ref.read(authProvider.notifier).setUserSession(user);
       if (!mounted) return;
-      context.go(res['isNewUser'] == true ? '/profile-setup' : '/home');
+      final user = Map<String, dynamic>.from(res['user'] as Map);
+      // GoRouter redirect automatically routes to /profile-setup (if needed) or /home (Home tab 0).
+      ref.read(authProvider.notifier).setUserSession(user, isNewUser: res['isNewUser'] == true);
     } catch (e) {
-      setState(() => _error = extractApiError(e, 'Invalid or expired OTP'));
+      if (mounted) setState(() => _error = extractApiError(e, 'Invalid or expired OTP'));
     } finally {
       if (mounted) setState(() => _busy = false);
     }
@@ -239,11 +232,9 @@ class _LoginOtpScreenState extends ConsumerState<LoginOtpScreen> {
     });
     try {
       final res = await ref.read(authRepositoryProvider).signInWithGoogle();
-      if (res == null) return;
+      if (res == null || !mounted) return;
       final user = Map<String, dynamic>.from(res['user'] as Map);
-      ref.read(authProvider.notifier).setUserSession(user);
-      if (!mounted) return;
-      context.go(res['isNewUser'] == true ? '/profile-setup' : '/home');
+      ref.read(authProvider.notifier).setUserSession(user, isNewUser: res['isNewUser'] == true);
     } catch (e) {
       if (mounted) setState(() => _error = extractApiError(e, 'Google Sign-In failed'));
     } finally {
@@ -258,11 +249,9 @@ class _LoginOtpScreenState extends ConsumerState<LoginOtpScreen> {
     });
     try {
       final res = await ref.read(authRepositoryProvider).signInWithApple();
-      if (res == null) return;
+      if (res == null || !mounted) return;
       final user = Map<String, dynamic>.from(res['user'] as Map);
-      ref.read(authProvider.notifier).setUserSession(user);
-      if (!mounted) return;
-      context.go(res['isNewUser'] == true ? '/profile-setup' : '/home');
+      ref.read(authProvider.notifier).setUserSession(user, isNewUser: res['isNewUser'] == true);
     } catch (e) {
       if (mounted) setState(() => _error = extractApiError(e, 'Apple Sign-In failed'));
     } finally {
@@ -443,9 +432,11 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
             isOwnerEnabled: _enableOwner,
           );
       await ref.read(authProvider.notifier).refreshUser();
-      ref.read(activeLocationProvider.notifier).state = _locationCtrl.text.trim();
       if (!mounted) return;
-      context.go('/home');
+      ref.read(activeLocationProvider.notifier).state = _locationCtrl.text.trim();
+      ref.read(appModeProvider.notifier).state = AppMode.renter;
+      ref.read(selectedTabProvider.notifier).state = 0;
+      ref.read(authProvider.notifier).completeProfileSetup();
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(extractApiError(e))));
@@ -458,7 +449,19 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
   @override
   Widget build(BuildContext context) {
     return Scaffold(
-      appBar: AppBar(title: const Text('Set up your profile')),
+      appBar: AppBar(
+        title: const Text('Set up your profile'),
+        actions: [
+          TextButton(
+            onPressed: () {
+              ref.read(appModeProvider.notifier).state = AppMode.renter;
+              ref.read(selectedTabProvider.notifier).state = 0;
+              ref.read(authProvider.notifier).completeProfileSetup();
+            },
+            child: const Text('Skip'),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(24),
         children: [

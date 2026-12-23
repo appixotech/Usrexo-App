@@ -141,8 +141,8 @@ class _AddEditProductScreenState extends ConsumerState<AddEditProductScreen> {
       } else {
         await repo.createListing(payload);
       }
-      ref.invalidate(ownerListingsProvider);
       if (!mounted) return;
+      ref.invalidate(ownerListingsProvider);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(_isEdit ? 'Listing updated!' : 'Listing submitted for Admin approval!')),
       );

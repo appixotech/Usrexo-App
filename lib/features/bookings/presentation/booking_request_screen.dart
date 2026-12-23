@@ -91,8 +91,8 @@ class _BookingRequestScreenState extends ConsumerState<BookingRequestScreen> {
             quantity: _quantity,
             pickupMethod: _pickupMethod,
           );
-      ref.invalidate(renterBookingsProvider);
       if (!mounted) return;
+      ref.invalidate(renterBookingsProvider);
       context.pushReplacement('/bookings/${created['id']}');
     } catch (e) {
       if (mounted) {

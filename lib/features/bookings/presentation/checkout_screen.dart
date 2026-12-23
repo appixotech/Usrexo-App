@@ -58,10 +58,10 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             razorpayPaymentId: paymentId,
             razorpaySignature: signature,
           );
+      if (!mounted) return;
       ref.invalidate(bookingDetailProvider(id));
       ref.invalidate(renterBookingsProvider);
       ref.invalidate(ownerBookingsProvider);
-      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Payment confirmed! Handover OTP is ready.')),
       );

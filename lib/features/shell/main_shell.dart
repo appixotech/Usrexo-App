@@ -26,20 +26,20 @@ class MainShell extends ConsumerWidget {
         .where((b) => (b as Map)['status'] == 'PENDING')
         .length;
 
-    final renterTabs = [
-      const HomeScreen(),
-      const SearchScreen(),
-      const BookingsListScreen(asOwner: false),
-      const ChatListScreen(),
-      const ProfileScreen(),
+    const renterTabs = [
+      HomeScreen(),
+      SearchScreen(),
+      BookingsListScreen(asOwner: false),
+      ChatListScreen(),
+      ProfileScreen(),
     ];
 
-    final ownerTabs = [
-      const OwnerDashboardScreen(),
-      const OwnerListingsScreen(),
-      const BookingsListScreen(asOwner: true),
-      const OwnerEarningsScreen(),
-      const ProfileScreen(),
+    const ownerTabs = [
+      OwnerDashboardScreen(),
+      OwnerListingsScreen(),
+      BookingsListScreen(asOwner: true),
+      OwnerEarningsScreen(),
+      ProfileScreen(),
     ];
 
     final items = isOwner
@@ -67,43 +67,61 @@ class MainShell extends ConsumerWidget {
           ];
 
     final safeIndex = tab.clamp(0, 4);
+    final canExitApp = !isOwner && safeIndex == 0;
 
-    return Scaffold(
-      appBar: AppBar(
-        title: Image.asset('assets/images/usrexo-logo.png', height: 25),
-        actions: [
-          IconButton(
-            onPressed: () => context.push('/notifications'),
-            icon: const Icon(Icons.notifications_none_rounded),
-          ),
-          Padding(
-            padding: const EdgeInsets.only(right: 12),
-            child: ActionChip(
-              backgroundColor: isOwner ? UsrexoColors.orangeSoft : UsrexoColors.navySoft,
-              label: Text(
-                isOwner ? 'Owner Mode' : 'List Item',
-                style: TextStyle(
-                  fontSize: 11,
-                  fontWeight: FontWeight.w700,
-                  color: isOwner ? UsrexoColors.orangeDeep : UsrexoColors.navy,
-                ),
-              ),
-              onPressed: () {
-                ref.read(appModeProvider.notifier).state = isOwner ? AppMode.renter : AppMode.owner;
-                ref.read(selectedTabProvider.notifier).state = 0;
-              },
+    return PopScope(
+      canPop: canExitApp,
+      onPopInvokedWithResult: (didPop, _) {
+        if (didPop) return;
+        // Standard mobile UX: Back from any secondary tab returns to Home tab;
+        // Back from Owner Dashboard returns to Renter Home.
+        if (safeIndex != 0) {
+          ref.read(selectedTabProvider.notifier).state = 0;
+        } else if (isOwner) {
+          ref.read(appModeProvider.notifier).state = AppMode.renter;
+          ref.read(selectedTabProvider.notifier).state = 0;
+        }
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Image.asset('assets/images/usrexo-logo.png', height: 25),
+          actions: [
+            IconButton(
+              onPressed: () => context.push('/notifications'),
+              icon: const Icon(Icons.notifications_none_rounded),
             ),
-          ),
-        ],
-      ),
-      body: (isOwner ? ownerTabs : renterTabs)[safeIndex],
-      bottomNavigationBar: BottomNavigationBar(
-        currentIndex: safeIndex,
-        type: BottomNavigationBarType.fixed,
-        selectedItemColor: isOwner ? UsrexoColors.orangeDeep : UsrexoColors.navy,
-        unselectedItemColor: Colors.black45,
-        onTap: (i) => ref.read(selectedTabProvider.notifier).state = i,
-        items: items,
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: ActionChip(
+                backgroundColor: isOwner ? UsrexoColors.orangeSoft : UsrexoColors.navySoft,
+                label: Text(
+                  isOwner ? 'Owner Mode' : 'List Item',
+                  style: TextStyle(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w700,
+                    color: isOwner ? UsrexoColors.orangeDeep : UsrexoColors.navy,
+                  ),
+                ),
+                onPressed: () {
+                  ref.read(appModeProvider.notifier).state = isOwner ? AppMode.renter : AppMode.owner;
+                  ref.read(selectedTabProvider.notifier).state = 0;
+                },
+              ),
+            ),
+          ],
+        ),
+        body: IndexedStack(
+          index: safeIndex,
+          children: isOwner ? ownerTabs : renterTabs,
+        ),
+        bottomNavigationBar: BottomNavigationBar(
+          currentIndex: safeIndex,
+          type: BottomNavigationBarType.fixed,
+          selectedItemColor: isOwner ? UsrexoColors.orangeDeep : UsrexoColors.navy,
+          unselectedItemColor: Colors.black45,
+          onTap: (i) => ref.read(selectedTabProvider.notifier).state = i,
+          items: items,
+        ),
       ),
     );
   }

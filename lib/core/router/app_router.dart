@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../features/auth/presentation/auth_screens.dart';
+import '../../features/auth/providers/auth_provider.dart';
 import '../../features/bookings/presentation/booking_detail_screen.dart';
 import '../../features/bookings/presentation/booking_request_screen.dart';
 import '../../features/bookings/presentation/checkout_screen.dart';
@@ -11,9 +12,36 @@ import '../../features/product/presentation/product_detail_screen.dart';
 import '../../features/profile/presentation/profile_screens.dart';
 import '../../features/shell/main_shell.dart';
 
+const _authRoutes = {'/onboarding', '/login'};
+
 final appRouterProvider = Provider<GoRouter>((ref) {
+  final refreshListenable = ref.watch(authRefreshListenableProvider);
+
   return GoRouter(
     initialLocation: '/splash',
+    refreshListenable: refreshListenable,
+    redirect: (_, state) {
+      final session = ref.read(authProvider);
+      final loc = state.matchedLocation;
+
+      if (!session.initialized) {
+        return loc == '/splash' ? null : '/splash';
+      }
+
+      if (!session.authenticated) {
+        if (loc == '/splash') return '/onboarding';
+        return _authRoutes.contains(loc) ? null : '/login';
+      }
+
+      if (session.needsProfileSetup) {
+        return loc == '/profile-setup' ? null : '/profile-setup';
+      }
+
+      if (loc == '/splash' || _authRoutes.contains(loc)) {
+        return '/home';
+      }
+      return null;
+    },
     routes: [
       GoRoute(path: '/splash', builder: (_, __) => const SplashScreen()),
       GoRoute(path: '/onboarding', builder: (_, __) => const OnboardingScreen()),
@@ -26,6 +54,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/bookings/new',
+        redirect: (_, state) => state.extra is Map<String, dynamic> ? null : '/home',
         builder: (_, state) => BookingRequestScreen(product: state.extra as Map<String, dynamic>),
       ),
       GoRoute(
@@ -34,18 +63,19 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       ),
       GoRoute(
         path: '/bookings/:id/checkout',
+        redirect: (_, state) => state.extra is Map<String, dynamic> ? null : '/home',
         builder: (_, state) => CheckoutScreen(booking: state.extra as Map<String, dynamic>),
       ),
       GoRoute(
         path: '/owner/listings/new',
         builder: (_, state) => AddEditProductScreen(
-          existing: state.extra as Map<String, dynamic>?,
+          existing: state.extra is Map<String, dynamic> ? state.extra as Map<String, dynamic> : null,
         ),
       ),
       GoRoute(
         path: '/chat/:id',
         builder: (_, state) {
-          final extra = (state.extra as Map<String, dynamic>?) ?? {};
+          final extra = state.extra is Map<String, dynamic> ? state.extra as Map<String, dynamic> : <String, dynamic>{};
           return ChatRoomScreen(
             conversationId: state.pathParameters['id']!,
             counterpartName: extra['name']?.toString() ?? 'Member',

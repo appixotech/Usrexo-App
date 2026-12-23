@@ -66,6 +66,7 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
       Future<void> Function() action, String successMsg) async {
     try {
       await action();
+      if (!mounted) return;
       _refreshAll();
       _otpCtrl.clear();
       _noteCtrl.clear();
@@ -73,10 +74,8 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
         _conditionPhotoUrl = null;
         _conditionPhotoName = null;
       });
-      if (mounted) {
-        ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(successMsg)));
-      }
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(successMsg)));
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context)
