@@ -1,0 +1,340 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
+import '../../../core/network/api_client.dart';
+import '../../../core/theme/usrexo_theme.dart';
+import '../../../core/widgets/common_widgets.dart';
+import '../../auth/providers/auth_provider.dart';
+import '../../home/data/home_repository.dart';
+import '../data/owner_repository.dart';
+import '../providers/owner_provider.dart';
+
+class AddEditProductScreen extends ConsumerStatefulWidget {
+  final Map<String, dynamic>? existing;
+  const AddEditProductScreen({super.key, this.existing});
+
+  @override
+  ConsumerState<AddEditProductScreen> createState() => _AddEditProductScreenState();
+}
+
+class _AddEditProductScreenState extends ConsumerState<AddEditProductScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _picker = ImagePicker();
+
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _descCtrl;
+  late final TextEditingController _hourlyCtrl;
+  late final TextEditingController _dailyCtrl;
+  late final TextEditingController _weeklyCtrl;
+  late final TextEditingController _depositCtrl;
+  late final TextEditingController _locationCtrl;
+  late final TextEditingController _instructionsCtrl;
+
+  String? _categoryId;
+  String _condition = 'LIKE_NEW';
+  String _pickupMethod = 'OWNER_PICKUP';
+  bool _ownershipDeclared = true;
+  bool _uploadingPhotos = false;
+  bool _submitting = false;
+  List<String> _imageUrls = [];
+
+  bool get _isEdit => widget.existing != null;
+
+  @override
+  void initState() {
+    super.initState();
+    final e = widget.existing;
+    _nameCtrl = TextEditingController(text: mapVal(e, 'name')?.toString() ?? '');
+    _descCtrl = TextEditingController(text: mapVal(e, 'description')?.toString() ?? '');
+    _hourlyCtrl = TextEditingController(text: mapVal(e, 'hourlyPrice')?.toString() ?? '');
+    _dailyCtrl = TextEditingController(text: mapVal(e, 'dailyPrice')?.toString() ?? '800');
+    _weeklyCtrl = TextEditingController(text: mapVal(e, 'weeklyPrice')?.toString() ?? '');
+    _depositCtrl = TextEditingController(text: mapVal(e, 'securityDeposit')?.toString() ?? '2500');
+    _locationCtrl = TextEditingController(text: mapVal(e, 'location')?.toString() ?? ref.read(activeLocationProvider));
+    _instructionsCtrl = TextEditingController(text: mapVal(e, 'instructions')?.toString() ?? 'Handle with care. Verify accessories at handover.');
+    _categoryId = mapVal(e, 'categoryId')?.toString();
+    _condition = mapVal(e, 'condition')?.toString() ?? 'LIKE_NEW';
+    _pickupMethod = mapVal(e, 'pickupMethod')?.toString() ?? 'OWNER_PICKUP';
+    final existingImgs = (mapVal(e, 'images') as List?) ?? [];
+    _imageUrls = existingImgs.map((x) => (x as Map)['url'].toString()).toList();
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _descCtrl.dispose();
+    _hourlyCtrl.dispose();
+    _dailyCtrl.dispose();
+    _weeklyCtrl.dispose();
+    _depositCtrl.dispose();
+    _locationCtrl.dispose();
+    _instructionsCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickPhotos() async {
+    if (_uploadingPhotos) return;
+    final files = await _picker.pickMultiImage(imageQuality: 82);
+    if (files.isEmpty) return;
+
+    setState(() => _uploadingPhotos = true);
+    final repo = ref.read(ownerRepositoryProvider);
+    try {
+      for (final file in files.take(8 - _imageUrls.length)) {
+        final secureUrl = await repo.uploadImage(file, folder: 'products');
+        if (mounted) setState(() => _imageUrls.add(secureUrl));
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(extractApiError(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _uploadingPhotos = false);
+    }
+  }
+
+  Future<void> _submit() async {
+    if (!_formKey.currentState!.validate()) return;
+    if (!_ownershipDeclared) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please confirm the ownership declaration before publishing.')),
+      );
+      return;
+    }
+    if (_categoryId == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Select a product category')));
+      return;
+    }
+
+    if (_imageUrls.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please upload at least 1 product photo before publishing.')),
+      );
+      return;
+    }
+
+    setState(() => _submitting = true);
+    final now = DateTime.now();
+    final payload = {
+      'name': _nameCtrl.text.trim(),
+      'categoryId': _categoryId,
+      'description': _descCtrl.text.trim(),
+      'images': _imageUrls,
+      if (_hourlyCtrl.text.trim().isNotEmpty) 'hourlyPrice': int.tryParse(_hourlyCtrl.text.trim()),
+      'dailyPrice': int.parse(_dailyCtrl.text.trim()),
+      if (_weeklyCtrl.text.trim().isNotEmpty) 'weeklyPrice': int.tryParse(_weeklyCtrl.text.trim()),
+      'securityDeposit': int.parse(_depositCtrl.text.trim()),
+      'location': _locationCtrl.text.trim(),
+      'condition': _condition,
+      'pickupMethod': _pickupMethod,
+      'instructions': _instructionsCtrl.text.trim(),
+      'availabilityStart': now.toIso8601String(),
+      'availabilityEnd': now.add(const Duration(days: 180)).toIso8601String(),
+      'ownershipDeclared': true,
+    };
+
+    try {
+      final repo = ref.read(ownerRepositoryProvider);
+      if (_isEdit) {
+        await repo.updateListing(widget.existing!['id'].toString(), payload);
+      } else {
+        await repo.createListing(payload);
+      }
+      ref.invalidate(ownerListingsProvider);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(_isEdit ? 'Listing updated!' : 'Listing submitted for Admin approval!')),
+      );
+      context.pop();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(extractApiError(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final categories = ((mapVal(ref.watch(homeDataProvider).valueOrNull, 'categories') as List?) ?? []);
+    if (_categoryId == null && categories.isNotEmpty) {
+      _categoryId = (categories.first as Map)['id'].toString();
+    }
+    final selectedCat = categories.cast<Map>().where((c) => c['id'].toString() == _categoryId).firstOrNull;
+    final needsVerify = mapVal(selectedCat, 'requiresVerification') == true;
+
+    return Scaffold(
+      appBar: AppBar(title: Text(_isEdit ? 'Edit Listing' : 'Add Product for Rent')),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            // Photos Section
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(color: UsrexoColors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: UsrexoColors.ivoryBorder)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      Text('Product Photos (${_imageUrls.length}/8)', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+                      TextButton.icon(
+                        onPressed: (_imageUrls.length >= 8 || _uploadingPhotos) ? null : _pickPhotos,
+                        icon: _uploadingPhotos
+                            ? const SizedBox(
+                                width: 14,
+                                height: 14,
+                                child: CircularProgressIndicator(strokeWidth: 2),
+                              )
+                            : const Icon(Icons.add_a_photo_rounded, size: 16),
+                        label: Text(_uploadingPhotos ? 'Uploading...' : 'Add'),
+                      ),
+                    ],
+                  ),
+                  const Text('Upload 3–8 clear photos via presigned cloud storage.', style: TextStyle(fontSize: 11, color: Colors.black54)),
+                  if (_imageUrls.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _imageUrls
+                          .asMap()
+                          .entries
+                          .map((entry) => Chip(
+                                label: Text('Photo ${entry.key + 1}', style: const TextStyle(fontSize: 11)),
+                                onDeleted: () => setState(() => _imageUrls.removeAt(entry.key)),
+                              ))
+                          .toList(),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 14),
+
+            TextFormField(
+              controller: _nameCtrl,
+              decoration: const InputDecoration(labelText: 'Product Name *'),
+              validator: (v) => (v == null || v.trim().length < 3) ? 'Enter at least 3 characters' : null,
+            ),
+            const SizedBox(height: 12),
+            DropdownButtonFormField<String>(
+              value: _categoryId,
+              decoration: const InputDecoration(labelText: 'Category *'),
+              items: categories
+                  .map((c) => DropdownMenuItem(
+                        value: (c as Map)['id'].toString(),
+                        child: Text(c['name'].toString(), style: const TextStyle(fontSize: 13)),
+                      ))
+                  .toList(),
+              onChanged: (v) => setState(() => _categoryId = v),
+            ),
+            if (needsVerify) ...[
+              const SizedBox(height: 8),
+              Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(color: const Color(0xFFFFFBEB), borderRadius: BorderRadius.circular(12), border: Border.all(color: const Color(0xFFFDE68A))),
+                child: Row(
+                  children: [
+                    const Icon(Icons.warning_amber_rounded, size: 18, color: Color(0xFF92400E)),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(mapVal(selectedCat, 'launchNote')?.toString() ?? 'Verification required before activation.', style: const TextStyle(fontSize: 11, color: Color(0xFF92400E))),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _descCtrl,
+              maxLines: 3,
+              decoration: const InputDecoration(labelText: 'Description & Accessories *'),
+              validator: (v) => (v == null || v.trim().length < 10) ? 'Add a helpful description (min 10 chars)' : null,
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(child: TextFormField(controller: _hourlyCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Hourly ₹'))),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: TextFormField(
+                    controller: _dailyCtrl,
+                    keyboardType: TextInputType.number,
+                    decoration: const InputDecoration(labelText: 'Daily ₹ *'),
+                    validator: (v) => (int.tryParse(v ?? '') ?? 0) < 50 ? 'Min ₹50' : null,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(child: TextFormField(controller: _weeklyCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Weekly ₹'))),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextFormField(
+              controller: _depositCtrl,
+              keyboardType: TextInputType.number,
+              decoration: const InputDecoration(labelText: 'Refundable Security Deposit ₹ *'),
+              validator: (v) => int.tryParse(v ?? '') == null ? 'Enter valid amount' : null,
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    value: _condition,
+                    decoration: const InputDecoration(labelText: 'Condition'),
+                    items: const [
+                      DropdownMenuItem(value: 'BRAND_NEW', child: Text('Brand New')),
+                      DropdownMenuItem(value: 'LIKE_NEW', child: Text('Like New')),
+                      DropdownMenuItem(value: 'GOOD', child: Text('Good')),
+                      DropdownMenuItem(value: 'FAIR', child: Text('Fair')),
+                    ],
+                    onChanged: (v) => setState(() => _condition = v ?? 'LIKE_NEW'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: DropdownButtonFormField<String>(
+                    value: _pickupMethod,
+                    decoration: const InputDecoration(labelText: 'Pickup'),
+                    items: const [
+                      DropdownMenuItem(value: 'OWNER_PICKUP', child: Text('Owner Pickup')),
+                      DropdownMenuItem(value: 'MEETUP_POINT', child: Text('Meetup Point')),
+                      DropdownMenuItem(value: 'BOTH_OPTIONS', child: Text('Both Options')),
+                    ],
+                    onChanged: (v) => setState(() => _pickupMethod = v ?? 'OWNER_PICKUP'),
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextFormField(controller: _locationCtrl, decoration: const InputDecoration(labelText: 'Location / Neighbourhood *')),
+            const SizedBox(height: 12),
+            TextFormField(controller: _instructionsCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Rental Instructions')),
+            const SizedBox(height: 12),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              activeColor: UsrexoColors.navy,
+              value: _ownershipDeclared,
+              onChanged: (v) => setState(() => _ownershipDeclared = v ?? false),
+              title: const Text('Ownership Declaration', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
+              subtitle: const Text('I confirm I legally own this item and authorize it for rent on Usrexo.', style: TextStyle(fontSize: 11)),
+            ),
+            const SizedBox(height: 18),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: UsrexoColors.navy, padding: const EdgeInsets.symmetric(vertical: 16)),
+              onPressed: _submitting ? null : _submit,
+              child: Text(_submitting ? 'Submitting...' : (_isEdit ? 'Save Changes' : 'Publish Listing')),
+            ),
+            const SizedBox(height: 24),
+          ],
+        ),
+      ),
+    );
+  }
+}

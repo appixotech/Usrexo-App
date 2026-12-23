@@ -1,0 +1,54 @@
+{
+  "project_info": {
+    "project_number": "902344714686",
+    "project_id": "usrexo-e69b9",
+    "storage_bucket": "usrexo-e69b9.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:902344714686:android:e04b8771b901d8046d31ef",
+        "android_client_info": {
+          "package_name": "in.usrexo.app"
+        }
+      },
+      "oauth_client": [
+        {
+          "client_id": "902344714686-mq003q5ft7pn8a48slnl7pq3a8v1m0vp.apps.googleusercontent.com",
+          "client_type": 1,
+          "android_info": {
+            "package_name": "in.usrexo.app",
+            "certificate_hash": "e4df3e810e7e5a81365ce08c079f708a304eac99"
+          }
+        },
+        {
+          "client_id": "902344714686-1nk6ke46986vogd094qpbg0f15bfb7e5.apps.googleusercontent.com",
+          "client_type": 3
+        }
+      ],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDtRD6J0mTpUnaDVxJVAxfTieaMhTK5r0Y"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": [
+            {
+              "client_id": "902344714686-1nk6ke46986vogd094qpbg0f15bfb7e5.apps.googleusercontent.com",
+              "client_type": 3
+            },
+            {
+              "client_id": "902344714686-9r2qh6a8j6r7g0avcjv31u44n9vlmtgv.apps.googleusercontent.com",
+              "client_type": 2,
+              "ios_info": {
+                "bundle_id": "in.usrexo.app"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
