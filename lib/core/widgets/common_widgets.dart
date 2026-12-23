@@ -66,7 +66,7 @@ class UsrexoImage extends StatelessWidget {
         height: height,
         color: UsrexoColors.ivory,
         alignment: Alignment.center,
-        child: Icon(fallbackIcon, size: 28, color: UsrexoColors.navy.withOpacity(0.55)),
+        child: Icon(fallbackIcon, size: 28, color: UsrexoColors.navy.withValues(alpha: 0.55)),
       );
 }
 

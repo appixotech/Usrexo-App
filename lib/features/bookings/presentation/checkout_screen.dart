@@ -80,23 +80,29 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           const SizedBox(height: 16),
           const Text('Select Payment Method', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: UsrexoColors.navy)),
           const SizedBox(height: 10),
-          ..._methods.map((m) => Card(
-                elevation: 0,
-                margin: const EdgeInsets.only(bottom: 8),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
-                  side: BorderSide(color: _method == m.$1 ? UsrexoColors.orange : UsrexoColors.ivoryBorder, width: _method == m.$1 ? 1.5 : 1),
-                ),
-                child: RadioListTile<String>(
-                  value: m.$1,
-                  groupValue: _method,
-                  activeColor: UsrexoColors.orange,
-                  onChanged: (v) => setState(() => _method = v ?? 'UPI'),
-                  secondary: Icon(m.$3, color: UsrexoColors.navy),
-                  title: Text(m.$1.replaceAll('_', ' '), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                  subtitle: Text(m.$2, style: const TextStyle(fontSize: 11)),
-                ),
-              )),
+          RadioGroup<String>(
+            groupValue: _method,
+            onChanged: (v) => setState(() => _method = v ?? 'UPI'),
+            child: Column(
+              children: _methods
+                  .map((m) => Card(
+                        elevation: 0,
+                        margin: const EdgeInsets.only(bottom: 8),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                          side: BorderSide(color: _method == m.$1 ? UsrexoColors.orange : UsrexoColors.ivoryBorder, width: _method == m.$1 ? 1.5 : 1),
+                        ),
+                        child: RadioListTile<String>(
+                          value: m.$1,
+                          activeColor: UsrexoColors.orange,
+                          secondary: Icon(m.$3, color: UsrexoColors.navy),
+                          title: Text(m.$1.replaceAll('_', ' '), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+                          subtitle: Text(m.$2, style: const TextStyle(fontSize: 11)),
+                        ),
+                      ))
+                  .toList(),
+            ),
+          ),
           const SizedBox(height: 10),
           Container(
             padding: const EdgeInsets.all(12),

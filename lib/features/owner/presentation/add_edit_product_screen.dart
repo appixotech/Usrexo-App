@@ -224,7 +224,7 @@ class _AddEditProductScreenState extends ConsumerState<AddEditProductScreen> {
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              value: _categoryId,
+              initialValue: _categoryId,
               decoration: const InputDecoration(labelText: 'Category *'),
               items: categories
                   .map((c) => DropdownMenuItem(
@@ -286,7 +286,7 @@ class _AddEditProductScreenState extends ConsumerState<AddEditProductScreen> {
               children: [
                 Expanded(
                   child: DropdownButtonFormField<String>(
-                    value: _condition,
+                    initialValue: _condition,
                     decoration: const InputDecoration(labelText: 'Condition'),
                     items: const [
                       DropdownMenuItem(value: 'BRAND_NEW', child: Text('Brand New')),
@@ -300,7 +300,7 @@ class _AddEditProductScreenState extends ConsumerState<AddEditProductScreen> {
                 const SizedBox(width: 8),
                 Expanded(
                   child: DropdownButtonFormField<String>(
-                    value: _pickupMethod,
+                    initialValue: _pickupMethod,
                     decoration: const InputDecoration(labelText: 'Pickup'),
                     items: const [
                       DropdownMenuItem(value: 'OWNER_PICKUP', child: Text('Owner Pickup')),

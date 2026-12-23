@@ -298,7 +298,7 @@ class _HelpSupportScreenState extends ConsumerState<HelpSupportScreen> {
           ),
           const SizedBox(height: 16),
           DropdownButtonFormField<String>(
-            value: _subject,
+            initialValue: _subject,
             items: const [
               DropdownMenuItem(value: 'Payment / Deposit Refund Query', child: Text('Payment / Deposit Refund Query')),
               DropdownMenuItem(value: 'Handover or Return OTP issue', child: Text('Handover or Return OTP issue')),

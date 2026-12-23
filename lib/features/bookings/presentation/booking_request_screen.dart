@@ -186,7 +186,7 @@ class _BookingRequestScreenState extends ConsumerState<BookingRequestScreen> {
                 ],
                 const SizedBox(height: 12),
                 DropdownButtonFormField<String>(
-                  value: _pickupMethod,
+                  initialValue: _pickupMethod,
                   decoration: const InputDecoration(labelText: 'Pickup Preference'),
                   items: const [
                     DropdownMenuItem(value: 'OWNER_PICKUP', child: Text('Owner Pickup')),

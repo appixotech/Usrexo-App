@@ -138,7 +138,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
   }
 
   String _socketOrigin() {
-    final api = ApiConfig.baseUrl;
+    const api = ApiConfig.baseUrl;
     final stripped = api.replaceFirst(RegExp(r'/api/v1/?$'), '');
     return '$stripped/chat';
   }

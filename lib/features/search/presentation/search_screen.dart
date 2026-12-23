@@ -135,7 +135,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                   children: [
                     Expanded(
                       child: DropdownButtonFormField<String>(
-                        value: filter.city,
+                        initialValue: filter.city,
                         decoration: const InputDecoration(labelText: 'City', contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
                         items: const ['All', 'Noida', 'Bengaluru', 'New Delhi', 'Mumbai']
                             .map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 12))))
@@ -148,7 +148,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     const SizedBox(width: 8),
                     Expanded(
                       child: DropdownButtonFormField<String>(
-                        value: filter.sort,
+                        initialValue: filter.sort,
                         decoration: const InputDecoration(labelText: 'Sort', contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
                         items: const [
                           DropdownMenuItem(value: 'popular', child: Text('Popular', style: TextStyle(fontSize: 12))),

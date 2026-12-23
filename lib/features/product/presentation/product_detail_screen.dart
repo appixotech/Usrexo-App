@@ -40,6 +40,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
             const SizedBox(height: 12),
             ElevatedButton(
               onPressed: () async {
+                final messenger = ScaffoldMessenger.of(context);
                 try {
                   await ref.read(productRepositoryProvider).submitReport(
                         targetId: product['id'].toString(),
@@ -49,12 +50,12 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                       );
                   if (!ctx.mounted) return;
                   Navigator.pop(ctx);
-                  ScaffoldMessenger.of(context).showSnackBar(
+                  messenger.showSnackBar(
                     const SnackBar(content: Text('Report submitted to Usrexo Admin')),
                   );
                 } catch (e) {
                   if (ctx.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(extractApiError(e))));
+                    messenger.showSnackBar(SnackBar(content: Text(extractApiError(e))));
                   }
                 }
               },

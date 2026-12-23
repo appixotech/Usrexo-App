@@ -476,7 +476,7 @@ class _ProfileSetupScreenState extends ConsumerState<ProfileSetupScreen> {
             contentPadding: EdgeInsets.zero,
             title: const Text('Enable Owner Mode', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 14)),
             subtitle: const Text('Rent today, list your items tomorrow with the same account.', style: TextStyle(fontSize: 12)),
-            activeColor: UsrexoColors.orange,
+            activeThumbColor: UsrexoColors.orange,
             value: _enableOwner,
             onChanged: (v) => setState(() => _enableOwner = v),
           ),

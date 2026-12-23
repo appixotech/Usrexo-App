@@ -229,7 +229,7 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
             ),
             const SizedBox(height: 12),
             DropdownButtonFormField<String>(
-              value: reason,
+              initialValue: reason,
               items: const [
                 DropdownMenuItem(
                     value: 'Item damaged / missing accessory',
