@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/services/data_sync.dart';
 import '../../../core/theme/usrexo_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
 import '../data/owner_repository.dart';
@@ -29,7 +30,8 @@ class OwnerListingsScreen extends ConsumerWidget {
     if (ok != true) return;
     try {
       await ref.read(ownerRepositoryProvider).deleteListing(p['id'].toString());
-      ref.invalidate(ownerListingsProvider);
+      if (!context.mounted) return;
+      DataSync.refreshAfterListingChange(ref);
     } catch (e) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(extractApiError(e))));
@@ -70,7 +72,7 @@ class OwnerListingsScreen extends ConsumerWidget {
           }
 
           return RefreshIndicator(
-            onRefresh: () async => ref.invalidate(ownerListingsProvider),
+            onRefresh: () => ref.refresh(ownerListingsProvider.future),
             child: ListView.builder(
               padding: const EdgeInsets.fromLTRB(16, 12, 16, 88),
               itemCount: items.length,
@@ -138,7 +140,8 @@ class OwnerListingsScreen extends ConsumerWidget {
                                           p['id'].toString(),
                                           status == 'PAUSED' ? 'APPROVED' : 'PAUSED',
                                         );
-                                    ref.invalidate(ownerListingsProvider);
+                                    if (!context.mounted) return;
+                                    DataSync.refreshAfterListingChange(ref);
                                   } catch (e) {
                                     if (context.mounted) {
                                       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(extractApiError(e))));

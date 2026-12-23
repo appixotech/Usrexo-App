@@ -2,13 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/services/data_sync.dart';
 import '../../../core/theme/usrexo_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
 import '../../auth/providers/auth_provider.dart';
-import '../../bookings/providers/bookings_provider.dart';
-import '../../chat/presentation/chat_screens.dart';
 import '../../home/data/home_repository.dart';
-import '../../owner/providers/owner_provider.dart';
 
 class ProfileScreen extends ConsumerWidget {
   const ProfileScreen({super.key});
@@ -108,11 +106,7 @@ class ProfileScreen extends ConsumerWidget {
         OutlinedButton.icon(
           style: OutlinedButton.styleFrom(foregroundColor: Colors.redAccent),
           onPressed: () async {
-            ref.invalidate(renterBookingsProvider);
-            ref.invalidate(ownerBookingsProvider);
-            ref.invalidate(ownerListingsProvider);
-            ref.invalidate(ownerEarningsProvider);
-            ref.invalidate(conversationsProvider);
+            DataSync.refreshAllOnLogout(ref);
             await ref.read(authProvider.notifier).logout();
           },
           icon: const Icon(Icons.logout_rounded),

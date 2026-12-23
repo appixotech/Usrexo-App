@@ -48,7 +48,7 @@ class NotificationsScreen extends ConsumerWidget {
           }
 
           return RefreshIndicator(
-            onRefresh: () async => ref.invalidate(notificationsProvider),
+            onRefresh: () => ref.refresh(notificationsProvider.future),
             child: ListView.builder(
               padding: const EdgeInsets.all(16),
               itemCount: items.length,

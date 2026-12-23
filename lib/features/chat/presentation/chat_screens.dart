@@ -45,7 +45,7 @@ class ChatListScreen extends ConsumerWidget {
         }
 
         return RefreshIndicator(
-          onRefresh: () async => ref.invalidate(conversationsProvider),
+          onRefresh: () => ref.refresh(conversationsProvider.future),
           child: ListView.separated(
             padding: const EdgeInsets.all(16),
             itemCount: convs.length,

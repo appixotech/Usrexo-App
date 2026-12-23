@@ -3,10 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/services/data_sync.dart';
 import '../../../core/theme/usrexo_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
 import '../data/bookings_repository.dart';
-import '../providers/bookings_provider.dart';
 
 class BookingRequestScreen extends ConsumerStatefulWidget {
   final Map<String, dynamic> product;
@@ -92,7 +92,7 @@ class _BookingRequestScreenState extends ConsumerState<BookingRequestScreen> {
             pickupMethod: _pickupMethod,
           );
       if (!mounted) return;
-      ref.invalidate(renterBookingsProvider);
+      DataSync.refreshAfterBookingChange(ref, created['id']?.toString());
       context.pushReplacement('/bookings/${created['id']}');
     } catch (e) {
       if (mounted) {

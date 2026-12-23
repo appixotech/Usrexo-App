@@ -75,7 +75,7 @@ class HomeScreen extends ConsumerWidget {
         final settings = (data['settings'] as Map?) ?? {};
 
         return RefreshIndicator(
-          onRefresh: () async => ref.invalidate(homeDataProvider),
+          onRefresh: () => ref.refresh(homeDataProvider.future),
           child: ListView(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
             children: [

@@ -1,11 +1,16 @@
+import 'dart:async';
+import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../core/services/data_sync.dart';
+import '../../core/services/firebase_service.dart';
 import '../../core/theme/usrexo_theme.dart';
 import '../auth/providers/auth_provider.dart';
 import '../bookings/presentation/bookings_list_screen.dart';
 import '../chat/presentation/chat_screens.dart';
 import '../home/presentation/home_screen.dart';
+import '../notifications/presentation/notifications_screen.dart';
 import '../owner/presentation/owner_dashboard_screen.dart';
 import '../owner/presentation/owner_earnings_screen.dart';
 import '../owner/presentation/owner_listings_screen.dart';
@@ -13,11 +18,71 @@ import '../owner/providers/owner_provider.dart';
 import '../profile/presentation/profile_screens.dart';
 import '../search/presentation/search_screen.dart';
 
-class MainShell extends ConsumerWidget {
+class MainShell extends ConsumerStatefulWidget {
   const MainShell({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MainShell> createState() => _MainShellState();
+}
+
+class _MainShellState extends ConsumerState<MainShell> {
+  AppLifecycleListener? _lifecycleListener;
+  Timer? _autoRefreshTimer;
+  StreamSubscription<RemoteMessage>? _fcmSub;
+  bool _isForeground = true;
+
+  @override
+  void initState() {
+    super.initState();
+
+    // Auto-refresh active screen whenever the user returns from background / Razorpay / camera
+    _lifecycleListener = AppLifecycleListener(
+      onResume: () {
+        _isForeground = true;
+        if (!mounted) return;
+        DataSync.refreshForTab(ref, ref.read(appModeProvider), ref.read(selectedTabProvider));
+        ref.invalidate(ownerBookingsProvider);
+        ref.invalidate(notificationsProvider);
+      },
+      onPause: () => _isForeground = false,
+      onInactive: () => _isForeground = false,
+    );
+
+    // Silent foreground auto-refresh every 20s for live status tabs
+    _autoRefreshTimer = Timer.periodic(const Duration(seconds: 20), (_) {
+      if (!mounted || !_isForeground) return;
+      final mode = ref.read(appModeProvider);
+      final tab = ref.read(selectedTabProvider);
+      if (tab == 2 || tab == 3 || (mode == AppMode.owner && tab == 0)) {
+        DataSync.refreshForTab(ref, mode, tab);
+      }
+      ref.invalidate(notificationsProvider);
+    });
+
+    // Immediately sync UI whenever a live FCM push notification arrives in foreground
+    if (FirebaseService.isInitialized) {
+      _fcmSub = FirebaseMessaging.onMessage.listen((msg) {
+        if (!mounted) return;
+        final type = msg.data['type']?.toString();
+        if (type == 'CHAT') {
+          ref.invalidate(conversationsProvider);
+        } else {
+          DataSync.refreshAfterBookingChange(ref, msg.data['bookingId']?.toString());
+        }
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _autoRefreshTimer?.cancel();
+    _lifecycleListener?.dispose();
+    _fcmSub?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final mode = ref.watch(appModeProvider);
     final tab = ref.watch(selectedTabProvider);
     final isOwner = mode == AppMode.owner;
@@ -73,13 +138,13 @@ class MainShell extends ConsumerWidget {
       canPop: canExitApp,
       onPopInvokedWithResult: (didPop, _) {
         if (didPop) return;
-        // Standard mobile UX: Back from any secondary tab returns to Home tab;
-        // Back from Owner Dashboard returns to Renter Home.
         if (safeIndex != 0) {
           ref.read(selectedTabProvider.notifier).state = 0;
+          DataSync.refreshForTab(ref, mode, 0);
         } else if (isOwner) {
           ref.read(appModeProvider.notifier).state = AppMode.renter;
           ref.read(selectedTabProvider.notifier).state = 0;
+          DataSync.refreshForTab(ref, AppMode.renter, 0);
         }
       },
       child: Scaffold(
@@ -87,7 +152,10 @@ class MainShell extends ConsumerWidget {
           title: Image.asset('assets/images/usrexo-logo.png', height: 25),
           actions: [
             IconButton(
-              onPressed: () => context.push('/notifications'),
+              onPressed: () {
+                ref.invalidate(notificationsProvider);
+                context.push('/notifications');
+              },
               icon: const Icon(Icons.notifications_none_rounded),
             ),
             Padding(
@@ -103,8 +171,10 @@ class MainShell extends ConsumerWidget {
                   ),
                 ),
                 onPressed: () {
-                  ref.read(appModeProvider.notifier).state = isOwner ? AppMode.renter : AppMode.owner;
+                  final nextMode = isOwner ? AppMode.renter : AppMode.owner;
+                  ref.read(appModeProvider.notifier).state = nextMode;
                   ref.read(selectedTabProvider.notifier).state = 0;
+                  DataSync.refreshForTab(ref, nextMode, 0);
                 },
               ),
             ),
@@ -119,7 +189,10 @@ class MainShell extends ConsumerWidget {
           type: BottomNavigationBarType.fixed,
           selectedItemColor: isOwner ? UsrexoColors.orangeDeep : UsrexoColors.navy,
           unselectedItemColor: Colors.black45,
-          onTap: (i) => ref.read(selectedTabProvider.notifier).state = i,
+          onTap: (i) {
+            ref.read(selectedTabProvider.notifier).state = i;
+            DataSync.refreshForTab(ref, mode, i);
+          },
           items: items,
         ),
       ),

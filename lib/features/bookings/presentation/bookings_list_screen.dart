@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/services/data_sync.dart';
 import '../../../core/theme/usrexo_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
 import '../../owner/providers/owner_provider.dart';
@@ -35,7 +36,7 @@ class BookingsListScreen extends ConsumerWidget {
         }
 
         return RefreshIndicator(
-          onRefresh: () async => ref.invalidate(asOwner ? ownerBookingsProvider : renterBookingsProvider),
+          onRefresh: () => ref.refresh((asOwner ? ownerBookingsProvider : renterBookingsProvider).future),
           child: ListView.builder(
             padding: const EdgeInsets.all(16),
             itemCount: items.length,
@@ -86,7 +87,8 @@ class BookingsListScreen extends ConsumerWidget {
                               child: OutlinedButton(
                                 onPressed: () async {
                                   await ref.read(bookingsRepositoryProvider).ownerRespond(b['id'].toString(), 'reject');
-                                  ref.invalidate(ownerBookingsProvider);
+                                  if (!context.mounted) return;
+                                  DataSync.refreshAfterBookingChange(ref, b['id'].toString());
                                 },
                                 child: const Text('Reject'),
                               ),
@@ -96,7 +98,8 @@ class BookingsListScreen extends ConsumerWidget {
                               child: ElevatedButton(
                                 onPressed: () async {
                                   await ref.read(bookingsRepositoryProvider).ownerRespond(b['id'].toString(), 'accept');
-                                  ref.invalidate(ownerBookingsProvider);
+                                  if (!context.mounted) return;
+                                  DataSync.refreshAfterBookingChange(ref, b['id'].toString());
                                 },
                                 child: const Text('Accept'),
                               ),

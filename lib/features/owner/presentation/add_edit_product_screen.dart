@@ -3,12 +3,12 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/services/data_sync.dart';
 import '../../../core/theme/usrexo_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../home/data/home_repository.dart';
 import '../data/owner_repository.dart';
-import '../providers/owner_provider.dart';
 
 class AddEditProductScreen extends ConsumerStatefulWidget {
   final Map<String, dynamic>? existing;
@@ -142,7 +142,7 @@ class _AddEditProductScreenState extends ConsumerState<AddEditProductScreen> {
         await repo.createListing(payload);
       }
       if (!mounted) return;
-      ref.invalidate(ownerListingsProvider);
+      DataSync.refreshAfterListingChange(ref);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(content: Text(_isEdit ? 'Listing updated!' : 'Listing submitted for Admin approval!')),
       );

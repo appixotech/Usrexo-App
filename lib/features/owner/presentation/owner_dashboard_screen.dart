@@ -29,11 +29,11 @@ class OwnerDashboardScreen extends ConsumerWidget {
         .fold<num>(0, (sum, p) => sum + ((p as Map)['netPayout'] as num? ?? 0));
 
     return RefreshIndicator(
-      onRefresh: () async {
-        ref.invalidate(ownerListingsProvider);
-        ref.invalidate(ownerBookingsProvider);
-        ref.invalidate(ownerEarningsProvider);
-      },
+      onRefresh: () => Future.wait([
+        ref.refresh(ownerListingsProvider.future),
+        ref.refresh(ownerBookingsProvider.future),
+        ref.refresh(ownerEarningsProvider.future),
+      ]),
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [

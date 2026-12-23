@@ -3,11 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/services/data_sync.dart';
 import '../../../core/theme/usrexo_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../owner/data/owner_repository.dart';
-import '../../owner/providers/owner_provider.dart';
 import '../data/bookings_repository.dart';
 import '../providers/bookings_provider.dart';
 
@@ -35,9 +35,7 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
   }
 
   void _refreshAll() {
-    ref.invalidate(bookingDetailProvider(widget.bookingId));
-    ref.invalidate(renterBookingsProvider);
-    ref.invalidate(ownerBookingsProvider);
+    DataSync.refreshAfterBookingChange(ref, widget.bookingId);
   }
 
   Future<void> _pickConditionPhoto(String folder) async {

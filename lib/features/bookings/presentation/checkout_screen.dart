@@ -3,11 +3,10 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:razorpay_flutter/razorpay_flutter.dart';
 import '../../../core/network/api_client.dart';
+import '../../../core/services/data_sync.dart';
 import '../../../core/theme/usrexo_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
-import '../../owner/providers/owner_provider.dart';
 import '../data/bookings_repository.dart';
-import '../providers/bookings_provider.dart';
 
 class CheckoutScreen extends ConsumerStatefulWidget {
   final Map<String, dynamic> booking;
@@ -59,9 +58,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             razorpaySignature: signature,
           );
       if (!mounted) return;
-      ref.invalidate(bookingDetailProvider(id));
-      ref.invalidate(renterBookingsProvider);
-      ref.invalidate(ownerBookingsProvider);
+      DataSync.refreshAfterBookingChange(ref, id);
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Payment confirmed! Handover OTP is ready.')),
       );
