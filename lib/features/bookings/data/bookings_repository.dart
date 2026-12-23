@@ -38,8 +38,24 @@ class BookingsRepository {
   Future<void> ownerRespond(String bookingId, String decision) =>
       _dio.post('/bookings/$bookingId/owner-respond', data: {'decision': decision});
 
-  Future<void> payBooking(String bookingId, String method) =>
-      _dio.post('/bookings/$bookingId/pay', data: {'method': method});
+  Future<Map<String, dynamic>> createRazorpayOrder(String bookingId) async {
+    final res = await _dio.post('/bookings/$bookingId/razorpay-order');
+    return Map<String, dynamic>.from(res.data);
+  }
+
+  Future<void> payBooking(
+    String bookingId,
+    String method, {
+    String? razorpayOrderId,
+    String? razorpayPaymentId,
+    String? razorpaySignature,
+  }) =>
+      _dio.post('/bookings/$bookingId/pay', data: {
+        'method': method,
+        if (razorpayOrderId != null) 'razorpayOrderId': razorpayOrderId,
+        if (razorpayPaymentId != null) 'razorpayPaymentId': razorpayPaymentId,
+        if (razorpaySignature != null) 'razorpaySignature': razorpaySignature,
+      });
 
   Future<void> confirmHandover(String bookingId, String otp, {String? photoUrl, String? notes}) =>
       _dio.post('/bookings/$bookingId/handover', data: {

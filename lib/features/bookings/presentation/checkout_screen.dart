@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:razorpay_flutter/razorpay_flutter.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/usrexo_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
@@ -19,6 +20,7 @@ class CheckoutScreen extends ConsumerStatefulWidget {
 class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
   String _method = 'UPI';
   bool _paying = false;
+  late final Razorpay _razorpay;
 
   static const _methods = [
     ('UPI', 'GPay / PhonePe / Paytm', Icons.phone_android_rounded),
@@ -27,11 +29,35 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
     ('WALLET', 'Usrexo / Partner Wallet', Icons.account_balance_wallet_rounded),
   ];
 
-  Future<void> _pay() async {
-    setState(() => _paying = true);
+  @override
+  void initState() {
+    super.initState();
+    _razorpay = Razorpay();
+    _razorpay.on(Razorpay.EVENT_PAYMENT_SUCCESS, _onPaymentSuccess);
+    _razorpay.on(Razorpay.EVENT_PAYMENT_ERROR, _onPaymentError);
+    _razorpay.on(Razorpay.EVENT_EXTERNAL_WALLET, _onExternalWallet);
+  }
+
+  @override
+  void dispose() {
+    _razorpay.clear();
+    super.dispose();
+  }
+
+  Future<void> _confirmOnBackend({
+    String? orderId,
+    String? paymentId,
+    String? signature,
+  }) async {
+    final id = widget.booking['id'].toString();
     try {
-      final id = widget.booking['id'].toString();
-      await ref.read(bookingsRepositoryProvider).payBooking(id, _method);
+      await ref.read(bookingsRepositoryProvider).payBooking(
+            id,
+            _method,
+            razorpayOrderId: orderId,
+            razorpayPaymentId: paymentId,
+            razorpaySignature: signature,
+          );
       ref.invalidate(bookingDetailProvider(id));
       ref.invalidate(renterBookingsProvider);
       ref.invalidate(ownerBookingsProvider);
@@ -46,6 +72,63 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
       }
     } finally {
       if (mounted) setState(() => _paying = false);
+    }
+  }
+
+  void _onPaymentSuccess(PaymentSuccessResponse response) {
+    _confirmOnBackend(
+      orderId: response.orderId,
+      paymentId: response.paymentId,
+      signature: response.signature,
+    );
+  }
+
+  void _onPaymentError(PaymentFailureResponse response) {
+    if (!mounted) return;
+    setState(() => _paying = false);
+    final msg = (response.message?.isNotEmpty ?? false)
+        ? response.message!
+        : 'Payment was cancelled or failed. Please try again.';
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(msg)));
+  }
+
+  void _onExternalWallet(ExternalWalletResponse response) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Selected wallet: ${response.walletName ?? ''}')),
+    );
+  }
+
+  Future<void> _pay() async {
+    setState(() => _paying = true);
+    final id = widget.booking['id'].toString();
+    try {
+      final order = await ref.read(bookingsRepositoryProvider).createRazorpayOrder(id);
+      if (order['configured'] == true) {
+        final prefill = (order['prefill'] as Map?) ?? {};
+        _razorpay.open({
+          'key': order['keyId'].toString(),
+          'amount': order['amount'],
+          'currency': order['currency']?.toString() ?? 'INR',
+          'name': order['name']?.toString() ?? 'Usrexo',
+          'description': order['description']?.toString() ?? 'Usrexo Rental',
+          'order_id': order['orderId'].toString(),
+          'theme': {'color': '#102A43'},
+          'prefill': {
+            if ((prefill['name']?.toString() ?? '').isNotEmpty) 'name': prefill['name'],
+            if ((prefill['email']?.toString() ?? '').isNotEmpty) 'email': prefill['email'],
+            if ((prefill['contact']?.toString() ?? '').isNotEmpty) 'contact': prefill['contact'],
+          },
+        });
+      } else {
+        // Fallback when gateway keys are not configured on backend yet
+        await _confirmOnBackend();
+      }
+    } catch (e) {
+      if (mounted) {
+        setState(() => _paying = false);
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(extractApiError(e))));
+      }
     }
   }
 
@@ -108,7 +191,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(color: const Color(0xFFECFDF5), borderRadius: BorderRadius.circular(12)),
             child: const Text(
-              'Marketplace split-payment protected. Deposits are tracked separately from rental revenue and raw card details are never stored.',
+              'Razorpay secured checkout. Deposits are tracked separately from rental revenue and raw card details are never stored.',
               style: TextStyle(fontSize: 11, color: Color(0xFF065F46)),
             ),
           ),
@@ -116,7 +199,7 @@ class _CheckoutScreenState extends ConsumerState<CheckoutScreen> {
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: UsrexoColors.orange, padding: const EdgeInsets.symmetric(vertical: 16)),
             onPressed: _paying ? null : _pay,
-            child: Text(_paying ? 'Processing...' : 'Pay ${formatINR(b['totalPayable'] as num?)}'),
+            child: Text(_paying ? 'Opening Razorpay...' : 'Pay ${formatINR(b['totalPayable'] as num?)}'),
           ),
         ],
       ),
