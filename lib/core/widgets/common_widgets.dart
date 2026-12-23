@@ -45,19 +45,37 @@ class UsrexoImage extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final validUrl = url != null && url!.startsWith('http');
+    final raw = url?.trim() ?? '';
+    final isNetwork = raw.startsWith('http://') || raw.startsWith('https://');
+    final assetPath = raw.startsWith('assets/')
+        ? raw
+        : (raw.startsWith('/images/') ? 'assets$raw' : null);
+
+    Widget child;
+    if (isNetwork) {
+      child = CachedNetworkImage(
+        imageUrl: raw,
+        width: width,
+        height: height,
+        fit: fit,
+        placeholder: (_, __) => _placeholder(),
+        errorWidget: (_, __, ___) => _placeholder(),
+      );
+    } else if (assetPath != null) {
+      child = Image.asset(
+        assetPath,
+        width: width,
+        height: height,
+        fit: fit,
+        errorBuilder: (_, __, ___) => _placeholder(),
+      );
+    } else {
+      child = _placeholder();
+    }
+
     return ClipRRect(
       borderRadius: BorderRadius.circular(borderRadius),
-      child: validUrl
-          ? CachedNetworkImage(
-              imageUrl: url!,
-              width: width,
-              height: height,
-              fit: fit,
-              placeholder: (_, __) => _placeholder(),
-              errorWidget: (_, __, ___) => _placeholder(),
-            )
-          : _placeholder(),
+      child: child,
     );
   }
 

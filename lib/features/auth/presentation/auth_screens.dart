@@ -51,19 +51,19 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
 
   static const _slides = [
     (
-      icon: Icons.camera_alt_rounded,
+      image: 'assets/images/onboarding-rent.jpg',
       badge: 'Rent instead of buying',
       title: 'Access quality gear without buying it',
       desc: 'Need a DSLR for a wedding or a drill for home repairs? Rent from verified neighbours affordably.',
     ),
     (
-      icon: Icons.account_balance_wallet_rounded,
+      image: 'assets/images/onboarding-earn.jpg',
       badge: 'Earn from your things',
       title: 'Turn unused belongings into income',
       desc: 'List unused items in 2 minutes using the same account. Keep 90% of every successful rental.',
     ),
     (
-      icon: Icons.verified_user_rounded,
+      image: 'assets/images/onboarding-trust.jpg',
       badge: 'Built for trust & safety',
       title: 'OTP handovers & deposit protection',
       desc: 'Verified mobile numbers, handover & return OTPs, condition photos, and transparent refundable deposits.',
@@ -104,13 +104,26 @@ class _OnboardingScreenState extends State<OnboardingScreen> {
                       children: [
                         Container(
                           width: double.infinity,
-                          height: 196,
+                          height: 238,
+                          clipBehavior: Clip.antiAlias,
                           decoration: BoxDecoration(
-                            color: UsrexoColors.white,
+                            color: UsrexoColors.ivory,
                             borderRadius: BorderRadius.circular(24),
                             border: Border.all(color: UsrexoColors.ivoryBorder),
+                            boxShadow: [
+                              BoxShadow(
+                                color: UsrexoColors.navy.withValues(alpha: 0.08),
+                                blurRadius: 20,
+                                offset: const Offset(0, 10),
+                              ),
+                            ],
                           ),
-                          child: Icon(s.icon, size: 74, color: UsrexoColors.navy),
+                          child: Image.asset(
+                            s.image,
+                            fit: BoxFit.cover,
+                            width: double.infinity,
+                            height: 238,
+                          ),
                         ),
                         const SizedBox(height: 26),
                         Container(

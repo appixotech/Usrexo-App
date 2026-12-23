@@ -134,34 +134,51 @@ class HomeScreen extends ConsumerWidget {
               ],
               const SizedBox(height: 14),
               Container(
-                padding: const EdgeInsets.all(18),
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [UsrexoColors.navyDeep, UsrexoColors.navy]),
                   borderRadius: BorderRadius.circular(20),
+                  image: const DecorationImage(
+                    image: AssetImage('assets/images/banner-hero.jpg'),
+                    fit: BoxFit.cover,
+                  ),
                 ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                      decoration: BoxDecoration(color: UsrexoColors.orange, borderRadius: BorderRadius.circular(999)),
-                      child: const Text('RENT • SHARE • EARN', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800)),
+                child: Container(
+                  padding: const EdgeInsets.all(18),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(20),
+                    gradient: LinearGradient(
+                      begin: Alignment.centerLeft,
+                      end: Alignment.centerRight,
+                      colors: [
+                        UsrexoColors.navyDeep.withValues(alpha: 0.92),
+                        UsrexoColors.navy.withValues(alpha: 0.72),
+                        UsrexoColors.navy.withValues(alpha: 0.28),
+                      ],
                     ),
-                    const SizedBox(height: 10),
-                    const Text('Rent instead of buying.', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)),
-                    const SizedBox(height: 4),
-                    const Text('Verified cameras, laptops & tools from people near you.', style: TextStyle(color: Colors.white70, fontSize: 12)),
-                    const SizedBox(height: 12),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: UsrexoColors.white,
-                        foregroundColor: UsrexoColors.navy,
-                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(color: UsrexoColors.orange, borderRadius: BorderRadius.circular(999)),
+                        child: const Text('RENT • SHARE • EARN', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800)),
                       ),
-                      onPressed: () => _openSearch(ref),
-                      child: const Text('Explore gear', style: TextStyle(fontSize: 12)),
-                    ),
-                  ],
+                      const SizedBox(height: 10),
+                      const Text('Rent instead of buying.', style: TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)),
+                      const SizedBox(height: 4),
+                      const Text('Verified cameras, laptops & tools from people near you.', style: TextStyle(color: Colors.white70, fontSize: 12)),
+                      const SizedBox(height: 12),
+                      ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: UsrexoColors.white,
+                          foregroundColor: UsrexoColors.navy,
+                          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                        ),
+                        onPressed: () => _openSearch(ref),
+                        child: const Text('Explore gear', style: TextStyle(fontSize: 12)),
+                      ),
+                    ],
+                  ),
                 ),
               ),
               const SizedBox(height: 18),
@@ -180,6 +197,16 @@ class HomeScreen extends ConsumerWidget {
                 itemBuilder: (_, i) {
                   final cat = categories[i] as Map<String, dynamic>;
                   final active = cat['active'] == true;
+                  final slug = (cat['slug'] ?? '').toString().toLowerCase();
+                  final catAsset = switch (slug) {
+                    'cameras' => 'assets/images/camera-canon-r50.jpg',
+                    'electronics' => 'assets/images/electronics-laptop.jpg',
+                    'tools' => 'assets/images/tools-drill.jpg',
+                    'outdoor' => 'assets/images/outdoor-tent.jpg',
+                    'home' => 'assets/images/home-chair.jpg',
+                    'bikes' => 'assets/images/bikes-commuter.jpg',
+                    _ => null,
+                  };
                   return InkWell(
                     onTap: () {
                       if (!active) {
@@ -192,26 +219,56 @@ class HomeScreen extends ConsumerWidget {
                     },
                     borderRadius: BorderRadius.circular(16),
                     child: Container(
-                      padding: const EdgeInsets.all(10),
+                      clipBehavior: Clip.antiAlias,
                       decoration: BoxDecoration(
                         color: active ? UsrexoColors.white : const Color(0xFFF2EDE4),
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(color: UsrexoColors.ivoryBorder),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      child: Stack(
+                        fit: StackFit.expand,
                         children: [
-                          Icon(
-                            active ? Icons.category_rounded : Icons.lock_rounded,
-                            size: 20,
-                            color: active ? UsrexoColors.navy : UsrexoColors.orangeDeep,
+                          if (catAsset != null)
+                            Opacity(
+                              opacity: active ? 1.0 : 0.45,
+                              child: Image.asset(catAsset, fit: BoxFit.cover),
+                            ),
+                          Container(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.transparent,
+                                  UsrexoColors.navyDeep.withValues(alpha: active ? 0.82 : 0.72),
+                                ],
+                              ),
+                            ),
                           ),
-                          Text(
-                            cat['name'].toString().split('&').first.trim(),
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: UsrexoColors.navy),
+                          Padding(
+                            padding: const EdgeInsets.all(10),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Align(
+                                  alignment: Alignment.topRight,
+                                  child: active
+                                      ? const SizedBox.shrink()
+                                      : Container(
+                                          padding: const EdgeInsets.all(4),
+                                          decoration: const BoxDecoration(color: UsrexoColors.orange, shape: BoxShape.circle),
+                                          child: const Icon(Icons.lock_rounded, size: 12, color: Colors.white),
+                                        ),
+                                ),
+                                Text(
+                                  cat['name'].toString().split('&').first.trim(),
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white),
+                                ),
+                              ],
+                            ),
                           ),
                         ],
                       ),
