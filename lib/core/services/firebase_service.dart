@@ -24,16 +24,30 @@ class FirebaseService {
 
   static Future<String?> getFcmToken() async {
     if (!isInitialized) return null;
+    final messaging = FirebaseMessaging.instance;
     try {
-      final messaging = FirebaseMessaging.instance;
       await messaging.requestPermission(alert: true, badge: true, sound: true);
-      final token = await messaging.getToken();
-      _cachedToken = token;
-      return token;
     } catch (e) {
-      debugPrint('[FirebaseService] Could not fetch FCM token: $e');
-      return null;
+      debugPrint('[FirebaseService] Permission request warning: $e');
     }
+
+    // Retry briefly for transient Android SERVICE_NOT_AVAILABLE responses (common on MIUI/Xiaomi)
+    for (var attempt = 1; attempt <= 3; attempt++) {
+      try {
+        final token = await messaging.getToken();
+        if (token != null && token.isNotEmpty) {
+          _cachedToken = token;
+          debugPrint('[FirebaseService] FCM token acquired (attempt $attempt)');
+          return token;
+        }
+      } catch (e) {
+        debugPrint('[FirebaseService] Could not fetch FCM token (attempt $attempt/3): $e');
+        if (attempt < 3) {
+          await Future<void>.delayed(Duration(milliseconds: 1500 * attempt));
+        }
+      }
+    }
+    return null;
   }
 
   static Future<void> registerTokenWithBackend(Dio dio) async {
@@ -42,6 +56,7 @@ class FirebaseService {
     if (token != null && token.isNotEmpty) {
       try {
         await dio.post('/me/fcm-token', data: {'token': token});
+        debugPrint('[FirebaseService] FCM token registered with backend');
       } catch (e) {
         debugPrint('[FirebaseService] Token register failed: $e');
       }

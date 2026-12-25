@@ -101,6 +101,7 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
       final thumb = imgs.isNotEmpty ? (imgs.first as Map)['url']?.toString() : null;
       context.push('/chat/${conv['id']}', extra: {
         'name': mapStr(counterpart, 'name', 'Member'),
+        'avatarUrl': mapVal(counterpart, 'avatarUrl')?.toString(),
         'product': mapStr(b['product'], 'name'),
         'productThumb': thumb,
         'roleLabel': isOwner ? 'YOUR ITEM' : 'RENTING',

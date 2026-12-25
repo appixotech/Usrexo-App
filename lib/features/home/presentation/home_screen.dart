@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:geolocator/geolocator.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/services/location_service.dart';
 import '../../../core/theme/usrexo_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
@@ -9,18 +11,25 @@ import '../../auth/providers/auth_provider.dart';
 import '../../search/providers/search_provider.dart';
 import '../data/home_repository.dart';
 
-class HomeScreen extends ConsumerWidget {
+final locationPromptShownProvider = StateProvider<bool>((ref) => false);
+
+class HomeScreen extends ConsumerStatefulWidget {
   const HomeScreen({super.key});
 
-  Future<void> _pickLocation(
-      BuildContext context, WidgetRef ref, String current) async {
-    final picked = await showLocationPickerSheet(
-      context,
-      title: 'Choose rental location',
-      allowAllCities: true,
-      currentLabel: current,
-    );
-    if (picked == null) return;
+  @override
+  ConsumerState<HomeScreen> createState() => _HomeScreenState();
+}
+
+class _HomeScreenState extends ConsumerState<HomeScreen> {
+  bool _autoDetecting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _initLocationFlow());
+  }
+
+  void _applySelectedLocation(SelectedLocation picked) {
     ref.read(activeLocationProvider.notifier).state = picked.label;
     ref.read(activeLocationCoordsProvider.notifier).state = picked;
     final currentFilter = ref.read(searchFilterProvider);
@@ -36,7 +45,164 @@ class HomeScreen extends ConsumerWidget {
     );
   }
 
-  void _openSearch(WidgetRef ref, {String categoryId = 'all', String? sort}) {
+  Future<void> _initLocationFlow() async {
+    if (!mounted) return;
+    // Skip if user already picked a specific area in this session
+    if (ref.read(activeLocationCoordsProvider).hasCoords) return;
+
+    try {
+      final gpsOn = await Geolocator.isLocationServiceEnabled();
+      if (!gpsOn || !mounted) return;
+
+      final perm = await Geolocator.checkPermission();
+      if (!mounted) return;
+
+      if (perm == LocationPermission.whileInUse ||
+          perm == LocationPermission.always) {
+        // Permission already granted — silently detect real location on reopen
+        await _detectLocationSilently();
+      } else if (perm == LocationPermission.denied &&
+          !ref.read(locationPromptShownProvider)) {
+        // MNC-standard 1-time soft-ask sheet BEFORE showing raw OS permission dialog
+        await Future<void>.delayed(const Duration(milliseconds: 450));
+        if (!mounted || ref.read(locationPromptShownProvider)) return;
+        ref.read(locationPromptShownProvider.notifier).state = true;
+        await _showLocationSoftAsk();
+      }
+    } catch (_) {
+      // Never block Home browsing if location check fails
+    }
+  }
+
+  Future<void> _detectLocationSilently({bool showError = false}) async {
+    if (_autoDetecting) return;
+    setState(() => _autoDetecting = true);
+    try {
+      final resolved =
+          await ref.read(locationServiceProvider).detectCurrentLocation();
+      if (!mounted) return;
+      _applySelectedLocation(resolved);
+    } catch (e) {
+      if (showError && mounted) {
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(extractApiError(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _autoDetecting = false);
+    }
+  }
+
+  Future<void> _showLocationSoftAsk() async {
+    final choice = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: UsrexoColors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: Colors.black12,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Container(
+                padding: const EdgeInsets.all(14),
+                decoration: const BoxDecoration(
+                  color: UsrexoColors.orangeSoft,
+                  shape: BoxShape.circle,
+                ),
+                child: const Icon(Icons.location_on_rounded,
+                    size: 30, color: UsrexoColors.orangeDeep),
+              ),
+              const SizedBox(height: 14),
+              const Text(
+                'Find rentals near you',
+                style: TextStyle(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w800,
+                    color: UsrexoColors.navy),
+              ),
+              const SizedBox(height: 6),
+              const Text(
+                'Share your location to discover nearby gear, distances in km, and easier pickup. You can always browse All cities.',
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                    fontSize: 12.5, color: Colors.black54, height: 1.45),
+              ),
+              const SizedBox(height: 18),
+              SizedBox(
+                width: double.infinity,
+                child: ElevatedButton.icon(
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: UsrexoColors.orange,
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                  ),
+                  onPressed: () => Navigator.pop(ctx, 'gps'),
+                  icon: const Icon(Icons.my_location_rounded, size: 18),
+                  label: const Text('Use Current Location',
+                      style: TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ),
+              const SizedBox(height: 8),
+              SizedBox(
+                width: double.infinity,
+                child: OutlinedButton(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: UsrexoColors.navy,
+                    side: const BorderSide(color: UsrexoColors.ivoryBorder),
+                    padding: const EdgeInsets.symmetric(vertical: 13),
+                  ),
+                  onPressed: () => Navigator.pop(ctx, 'manual'),
+                  child: const Text('Choose Area Manually',
+                      style: TextStyle(fontWeight: FontWeight.w700)),
+                ),
+              ),
+              const SizedBox(height: 4),
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, 'skip'),
+                child: const Text(
+                  'Maybe later (All cities)',
+                  style: TextStyle(
+                      fontSize: 12,
+                      color: Colors.black54,
+                      fontWeight: FontWeight.w600),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (!mounted) return;
+    if (choice == 'gps') {
+      await _detectLocationSilently(showError: true);
+    } else if (choice == 'manual') {
+      await _pickLocation(context, ref.read(activeLocationProvider));
+    }
+  }
+
+  Future<void> _pickLocation(BuildContext context, String current) async {
+    final picked = await showLocationPickerSheet(
+      context,
+      title: 'Choose rental location',
+      allowAllCities: true,
+      currentLabel: current,
+    );
+    if (picked == null || !mounted) return;
+    _applySelectedLocation(picked);
+  }
+
+  void _openSearch({String categoryId = 'all', String? sort}) {
     final loc = ref.read(activeLocationCoordsProvider);
     final current = ref.read(searchFilterProvider);
     ref.read(searchFilterProvider.notifier).state = current.copyWith(
@@ -60,7 +226,7 @@ class HomeScreen extends ConsumerWidget {
   }
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  Widget build(BuildContext context) {
     final location = ref.watch(activeLocationProvider);
     final homeAsync = ref.watch(homeDataProvider);
 
@@ -116,7 +282,7 @@ class HomeScreen extends ConsumerWidget {
               // Location selector (syncs directly with Search city filter)
               InkWell(
                 borderRadius: BorderRadius.circular(8),
-                onTap: () => _pickLocation(context, ref, location),
+                onTap: () => _pickLocation(context, location),
                 child: Padding(
                   padding: const EdgeInsets.symmetric(vertical: 2),
                   child: Row(
@@ -125,13 +291,27 @@ class HomeScreen extends ConsumerWidget {
                       const Icon(Icons.location_on_rounded,
                           size: 16, color: UsrexoColors.orange),
                       const SizedBox(width: 4),
-                      Text(location,
-                          style: const TextStyle(
-                              fontWeight: FontWeight.w700,
-                              fontSize: 12.5,
-                              color: UsrexoColors.navy)),
-                      const Icon(Icons.keyboard_arrow_down_rounded,
-                          size: 16, color: Colors.black54),
+                      Text(
+                        _autoDetecting ? 'Detecting location...' : location,
+                        style: const TextStyle(
+                          fontWeight: FontWeight.w700,
+                          fontSize: 12.5,
+                          color: UsrexoColors.navy,
+                        ),
+                      ),
+                      if (_autoDetecting) ...[
+                        const SizedBox(width: 6),
+                        const SizedBox(
+                          width: 11,
+                          height: 11,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 1.8,
+                            color: UsrexoColors.orange,
+                          ),
+                        ),
+                      ] else
+                        const Icon(Icons.keyboard_arrow_down_rounded,
+                            size: 16, color: Colors.black54),
                     ],
                   ),
                 ),
@@ -140,7 +320,7 @@ class HomeScreen extends ConsumerWidget {
 
               // Search bar entry
               InkWell(
-                onTap: () => _openSearch(ref),
+                onTap: () => _openSearch(),
                 borderRadius: BorderRadius.circular(14),
                 child: Container(
                   padding:
@@ -273,7 +453,7 @@ class HomeScreen extends ConsumerWidget {
                                   matchedCatId = match['id'].toString();
                                 }
                               }
-                              _openSearch(ref, categoryId: matchedCatId);
+                              _openSearch(categoryId: matchedCatId);
                             },
                             child: Text(heroCta,
                                 style: const TextStyle(
@@ -327,8 +507,7 @@ class HomeScreen extends ConsumerWidget {
                           );
                           return;
                         }
-                        _openSearch(ref,
-                            categoryId: cat['id']?.toString() ?? 'all');
+                        _openSearch(categoryId: cat['id']?.toString() ?? 'all');
                       },
                       borderRadius: BorderRadius.circular(16),
                       child: Container(
@@ -412,7 +591,7 @@ class HomeScreen extends ConsumerWidget {
                 const SizedBox(height: 18),
                 _SectionHeader(
                   title: 'Featured Gear',
-                  onSeeAll: () => _openSearch(ref, sort: 'popular'),
+                  onSeeAll: () => _openSearch(sort: 'popular'),
                 ),
                 const SizedBox(height: 10),
                 SizedBox(
@@ -591,7 +770,7 @@ class HomeScreen extends ConsumerWidget {
                 const SizedBox(height: 18),
                 _SectionHeader(
                   title: 'Recently Added',
-                  onSeeAll: () => _openSearch(ref),
+                  onSeeAll: () => _openSearch(),
                 ),
                 const SizedBox(height: 10),
                 ...recent.take(5).map((item) {
