@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
+import '../../../core/config/legal_urls.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/services/data_sync.dart';
 import '../../../core/theme/usrexo_theme.dart';
@@ -1546,11 +1547,43 @@ class PoliciesScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final s = (mapVal(ref.watch(homeDataProvider).valueOrNull, 'settings') as Map?) ?? {};
-    final sections = [
-      ('Terms & Conditions', s['termsSummary']?.toString() ?? 'Handover & return require 4-digit OTP and condition photos.'),
-      ('Privacy Policy', s['privacySummary']?.toString() ?? 'Usrexo never stores raw Aadhaar documents or payment card numbers.'),
-      ('Cancellation Policy', s['cancellationPolicy']?.toString() ?? 'Free cancellation up to 24 hours before rental start.'),
-      ('Security Deposit Policy', s['depositPolicy']?.toString() ?? 'Security deposits are tracked separately and refunded after Return OTP confirmation.'),
+    final sections = <(String title, String summary, String url, IconData icon)>[
+      (
+        'Terms & Conditions',
+        s['termsSummary']?.toString() ?? 'Handover & return require 4-digit OTP and condition photos.',
+        LegalUrls.terms,
+        Icons.description_outlined,
+      ),
+      (
+        'Privacy Policy',
+        s['privacySummary']?.toString() ?? 'Usrexo never stores raw Aadhaar documents or payment card numbers.',
+        LegalUrls.privacy,
+        Icons.privacy_tip_outlined,
+      ),
+      (
+        'Cancellation & Refund Policy',
+        s['cancellationPolicy']?.toString() ?? 'Free cancellation up to 24 hours before rental start.',
+        LegalUrls.refundPolicy,
+        Icons.currency_rupee_rounded,
+      ),
+      (
+        'Security Deposit Policy',
+        s['depositPolicy']?.toString() ?? 'Security deposits are tracked separately and refunded after Return OTP confirmation.',
+        LegalUrls.refundPolicy,
+        Icons.verified_user_outlined,
+      ),
+      (
+        'Account Deletion Guide',
+        'How to permanently delete your account and personal data from Usrexo.',
+        LegalUrls.deleteAccount,
+        Icons.person_remove_outlined,
+      ),
+      (
+        'Contact & Grievance Officer',
+        'Reach our support desk for bookings, payments, refunds, or privacy requests.',
+        LegalUrls.contact,
+        Icons.support_agent_outlined,
+      ),
     ];
 
     return Scaffold(
@@ -1562,21 +1595,60 @@ class PoliciesScreen extends ConsumerWidget {
       ),
       body: ListView(
         padding: const EdgeInsets.all(16),
-        children: sections
-            .map((sec) => Container(
-                  margin: const EdgeInsets.only(bottom: 12),
+        children: [
+          ...sections.map(
+            (sec) => Container(
+              margin: const EdgeInsets.only(bottom: 12),
+              decoration: BoxDecoration(
+                color: UsrexoColors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: UsrexoColors.ivoryBorder),
+              ),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: () => openLegalUrl(context, sec.$3),
+                child: Padding(
                   padding: const EdgeInsets.all(16),
-                  decoration: BoxDecoration(color: UsrexoColors.white, borderRadius: BorderRadius.circular(16), border: Border.all(color: UsrexoColors.ivoryBorder)),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Text(sec.$1, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: UsrexoColors.navy)),
+                      Row(
+                        children: [
+                          Icon(sec.$4, size: 18, color: UsrexoColors.navy),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              sec.$1,
+                              style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: UsrexoColors.navy),
+                            ),
+                          ),
+                          const Icon(Icons.open_in_new_rounded, size: 16, color: UsrexoColors.orangeDeep),
+                        ],
+                      ),
                       const SizedBox(height: 6),
-                      Text(sec.$2, style: const TextStyle(fontSize: 12, height: 1.5, color: Colors.black87)),
+                      Text(
+                        sec.$2,
+                        style: const TextStyle(fontSize: 12, height: 1.45, color: Colors.black54),
+                      ),
+                      const SizedBox(height: 6),
+                      const Text(
+                        'Read full policy',
+                        style: TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: UsrexoColors.orangeDeep),
+                      ),
                     ],
                   ),
-                ))
-            .toList(),
+                ),
+              ),
+            ),
+          ),
+          const SizedBox(height: 4),
+          const Center(
+            child: Text(
+              'Last updated: December 25, 2026',
+              style: TextStyle(fontSize: 11, color: Colors.black38, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
       ),
     );
   }

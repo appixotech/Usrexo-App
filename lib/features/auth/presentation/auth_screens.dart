@@ -1,7 +1,9 @@
 import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/config/legal_urls.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/theme/usrexo_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
@@ -227,10 +229,17 @@ class _LoginOtpScreenState extends ConsumerState<LoginOtpScreen> {
   bool _busy = false;
   String? _error;
 
+  late final TapGestureRecognizer _termsTap = TapGestureRecognizer()
+    ..onTap = () => openLegalUrl(context, LegalUrls.terms);
+  late final TapGestureRecognizer _privacyTap = TapGestureRecognizer()
+    ..onTap = () => openLegalUrl(context, LegalUrls.privacy);
+
   @override
   void dispose() {
     _phoneCtrl.dispose();
     _otpCtrl.dispose();
+    _termsTap.dispose();
+    _privacyTap.dispose();
     super.dispose();
   }
 
@@ -736,12 +745,35 @@ class _LoginOtpScreenState extends ConsumerState<LoginOtpScreen> {
                             ),
                           ),
                           const SizedBox(height: 14),
-                          const Center(
-                            child: Text(
-                              'By continuing, you agree to Usrexo Terms & Privacy Policy.',
+                          Center(
+                            child: Text.rich(
+                              TextSpan(
+                                text: 'By continuing, you agree to Usrexo ',
+                                style: const TextStyle(fontSize: 11, color: Colors.black45),
+                                children: [
+                                  TextSpan(
+                                    text: 'Terms',
+                                    style: const TextStyle(
+                                      color: UsrexoColors.navy,
+                                      fontWeight: FontWeight.w700,
+                                      decoration: TextDecoration.underline,
+                                    ),
+                                    recognizer: _termsTap,
+                                  ),
+                                  const TextSpan(text: ' & '),
+                                  TextSpan(
+                                    text: 'Privacy Policy',
+                                    style: const TextStyle(
+                                      color: UsrexoColors.navy,
+                                      fontWeight: FontWeight.w700,
+                                      decoration: TextDecoration.underline,
+                                    ),
+                                    recognizer: _privacyTap,
+                                  ),
+                                  const TextSpan(text: '.'),
+                                ],
+                              ),
                               textAlign: TextAlign.center,
-                              style: TextStyle(
-                                  fontSize: 11, color: Colors.black45),
                             ),
                           ),
                         ],
