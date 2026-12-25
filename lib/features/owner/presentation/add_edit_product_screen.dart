@@ -52,7 +52,10 @@ class _AddEditProductScreenState extends ConsumerState<AddEditProductScreen> {
     _dailyCtrl = TextEditingController(text: mapVal(e, 'dailyPrice')?.toString() ?? '800');
     _weeklyCtrl = TextEditingController(text: mapVal(e, 'weeklyPrice')?.toString() ?? '');
     _depositCtrl = TextEditingController(text: mapVal(e, 'securityDeposit')?.toString() ?? '2500');
-    _locationCtrl = TextEditingController(text: mapVal(e, 'location')?.toString() ?? ref.read(activeLocationProvider));
+    final activeLoc = ref.read(activeLocationProvider);
+    _locationCtrl = TextEditingController(
+      text: mapVal(e, 'location')?.toString() ?? (activeLoc == 'All cities' ? '' : activeLoc),
+    );
     _instructionsCtrl = TextEditingController(text: mapVal(e, 'instructions')?.toString() ?? 'Handle with care. Verify accessories at handover.');
     _categoryId = mapVal(e, 'categoryId')?.toString();
     _condition = mapVal(e, 'condition')?.toString() ?? 'LIKE_NEW';

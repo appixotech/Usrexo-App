@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import '../../../core/theme/usrexo_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
 import '../../auth/providers/auth_provider.dart';
@@ -27,6 +28,12 @@ class OwnerDashboardScreen extends ConsumerWidget {
     final pendingPayout = payouts
         .where((p) => (p as Map)['status'] != 'PAID')
         .fold<num>(0, (sum, p) => sum + ((p as Map)['netPayout'] as num? ?? 0));
+
+    // Prioritize PENDING requests first while preserving newest-first order
+    final sortedRecent = [
+      ...bookings.where((b) => (b as Map)['status'] == 'PENDING'),
+      ...bookings.where((b) => (b as Map)['status'] != 'PENDING'),
+    ];
 
     return RefreshIndicator(
       onRefresh: () => Future.wait([
@@ -164,21 +171,132 @@ class OwnerDashboardScreen extends ConsumerWidget {
             label: const Text('Add New Product for Rent'),
           ),
           const SizedBox(height: 20),
-          const Text('Recent Rental Requests', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: UsrexoColors.navy)),
+          Row(
+            children: [
+              const Expanded(
+                child: Text(
+                  'Recent Rental Requests',
+                  style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: UsrexoColors.navy),
+                ),
+              ),
+              if (bookings.isNotEmpty)
+                TextButton.icon(
+                  style: TextButton.styleFrom(
+                    foregroundColor: UsrexoColors.orangeDeep,
+                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                    minimumSize: Size.zero,
+                    tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  ),
+                  onPressed: () => ref.read(selectedTabProvider.notifier).state = 2,
+                  icon: const Text('View all', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                  label: const Icon(Icons.arrow_forward_rounded, size: 14),
+                ),
+            ],
+          ),
           const SizedBox(height: 10),
-          if (bookings.isEmpty)
-            const Text('No booking requests yet. List an item to start earning!', style: TextStyle(fontSize: 12, color: Colors.black54))
+          if (sortedRecent.isEmpty)
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+              decoration: BoxDecoration(
+                color: UsrexoColors.white,
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(color: UsrexoColors.ivoryBorder),
+              ),
+              child: const Column(
+                children: [
+                  Icon(Icons.inbox_outlined, size: 28, color: Colors.black38),
+                  SizedBox(height: 8),
+                  Text(
+                    'No booking requests yet',
+                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: UsrexoColors.navy),
+                  ),
+                  SizedBox(height: 2),
+                  Text(
+                    'List an item to start receiving requests and earning.',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(fontSize: 11.5, color: Colors.black54),
+                  ),
+                ],
+              ),
+            )
           else
-            ...bookings.take(4).map((item) {
+            ...sortedRecent.take(4).map((item) {
               final b = item as Map<String, dynamic>;
-              return Card(
-                elevation: 0,
-                margin: const EdgeInsets.only(bottom: 10),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16), side: const BorderSide(color: UsrexoColors.ivoryBorder)),
-                child: ListTile(
-                  title: Text(mapVal(b['product'], 'name')?.toString() ?? b['code'].toString(), style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
-                  subtitle: Text('${b['code']} • Earn ${formatINR(b['ownerEarnings'] as num?)}', style: const TextStyle(fontSize: 11)),
-                  trailing: StatusBadge(status: b['status']?.toString() ?? 'PENDING'),
+              final product = b['product'] as Map<String, dynamic>?;
+              final imgs = (product?['images'] as List?) ?? [];
+              final thumb = imgs.isNotEmpty ? (imgs.first as Map)['url']?.toString() : null;
+              final renterName = mapVal(b['renter'], 'name')?.toString() ?? 'Renter';
+              final status = b['status']?.toString() ?? 'PENDING';
+              final isPending = status == 'PENDING';
+              final startDt = DateTime.tryParse(b['startDate']?.toString() ?? '');
+              final endDt = DateTime.tryParse(b['endDate']?.toString() ?? '');
+              final dateFmt = DateFormat('d MMM');
+              final dateRange = (startDt != null && endDt != null)
+                  ? (DateUtils.isSameDay(startDt, endDt)
+                      ? dateFmt.format(startDt)
+                      : '${dateFmt.format(startDt)} – ${dateFmt.format(endDt)}')
+                  : '';
+
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Material(
+                  color: isPending ? const Color(0xFFFFFBF5) : UsrexoColors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(16),
+                    onTap: () => context.push('/bookings/${b['id']}'),
+                    child: Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: isPending
+                              ? UsrexoColors.orange.withValues(alpha: 0.45)
+                              : UsrexoColors.ivoryBorder,
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          UsrexoImage(url: thumb, width: 48, height: 48, borderRadius: 12),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  product?['name']?.toString() ?? b['code'].toString(),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: UsrexoColors.navy),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  dateRange.isNotEmpty ? '$renterName • $dateRange' : '$renterName • ${b['code']}',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 11, color: Colors.black54, fontWeight: FontWeight.w500),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  'Earn ${formatINR(b['ownerEarnings'] as num?)}',
+                                  style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: Color(0xFF065F46)),
+                                ),
+                              ],
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          Column(
+                            crossAxisAlignment: CrossAxisAlignment.end,
+                            children: [
+                              StatusBadge(status: status),
+                              const SizedBox(height: 6),
+                              const Icon(Icons.chevron_right_rounded, size: 18, color: Colors.black38),
+                            ],
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 ),
               );
             }),

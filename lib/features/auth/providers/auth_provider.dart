@@ -119,4 +119,4 @@ final authRefreshListenableProvider = Provider<AuthRefreshListenable>(
 /// Controls unified account mode switch: Renter ↔ Owner
 final appModeProvider = StateProvider<AppMode>((ref) => AppMode.renter);
 final selectedTabProvider = StateProvider<int>((ref) => 0);
-final activeLocationProvider = StateProvider<String>((ref) => 'Noida Sector 62');
+final activeLocationProvider = StateProvider<String>((ref) => 'All cities');

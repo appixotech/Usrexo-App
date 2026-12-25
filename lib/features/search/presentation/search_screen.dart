@@ -341,8 +341,20 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                 final imgs = (p['images'] as List?) ?? [];
                                 final thumb = imgs.isNotEmpty ? (imgs.first as Map)['url']?.toString() : null;
                                 final catName = mapStr(p['category'], 'name', '').split('&').first.trim();
-                                final condition = (p['condition']?.toString() ?? '').replaceAll('_', ' ');
-                                final rating = p['rating'] ?? 5.0;
+                                final rawCond = (p['condition']?.toString() ?? '').replaceAll('_', ' ').trim();
+                                final condition = rawCond.isEmpty
+                                    ? ''
+                                    : rawCond
+                                        .toLowerCase()
+                                        .split(' ')
+                                        .where((w) => w.isNotEmpty)
+                                        .map((w) => '${w[0].toUpperCase()}${w.substring(1)}')
+                                        .join(' ');
+                                final reviewCount = (p['reviewCount'] as num?)?.toInt() ?? 0;
+                                final rating = (p['rating'] as num?) ?? 0;
+                                final dailyPrice = (p['dailyPrice'] as num?) ?? 0;
+                                final weeklyPrice = (p['weeklyPrice'] as num?) ?? 0;
+                                final hasWeeklyDeal = dailyPrice > 0 && weeklyPrice > 0 && weeklyPrice < dailyPrice * 7;
 
                                 return Material(
                                   color: UsrexoColors.white,
@@ -358,11 +370,31 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                       child: Row(
                                         crossAxisAlignment: CrossAxisAlignment.start,
                                         children: [
-                                          UsrexoImage(
-                                            url: thumb,
-                                            width: 96,
-                                            height: 96,
-                                            borderRadius: 14,
+                                          Stack(
+                                            children: [
+                                              UsrexoImage(
+                                                url: thumb,
+                                                width: 96,
+                                                height: 96,
+                                                borderRadius: 14,
+                                              ),
+                                              if (hasWeeklyDeal)
+                                                Positioned(
+                                                  top: 6,
+                                                  left: 6,
+                                                  child: Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(0xFF059669),
+                                                      borderRadius: BorderRadius.circular(6),
+                                                    ),
+                                                    child: const Text(
+                                                      'Weekly deal',
+                                                      style: TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w800),
+                                                    ),
+                                                  ),
+                                                ),
+                                            ],
                                           ),
                                           const SizedBox(width: 12),
                                           Expanded(
@@ -394,8 +426,24 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                                         ),
                                                       ],
                                                       const Spacer(),
-                                                      const Icon(Icons.star_rounded, size: 14, color: UsrexoColors.orange),
-                                                      Text(' $rating', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: UsrexoColors.navy)),
+                                                      if (reviewCount > 0) ...[
+                                                        const Icon(Icons.star_rounded, size: 14, color: UsrexoColors.orange),
+                                                        Text(
+                                                          ' ${rating.toStringAsFixed(1)}',
+                                                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: UsrexoColors.navy),
+                                                        ),
+                                                      ] else
+                                                        Container(
+                                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                          decoration: BoxDecoration(
+                                                            color: UsrexoColors.navySoft,
+                                                            borderRadius: BorderRadius.circular(6),
+                                                          ),
+                                                          child: const Text(
+                                                            'New',
+                                                            style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: UsrexoColors.navy),
+                                                          ),
+                                                        ),
                                                     ],
                                                   ),
                                                   const SizedBox(height: 6),
