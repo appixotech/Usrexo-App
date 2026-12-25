@@ -96,6 +96,7 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         },
       ),
       GoRoute(path: '/notifications', builder: (_, __) => const NotificationsScreen()),
+      GoRoute(path: '/profile/edit', builder: (_, __) => const EditProfileScreen()),
       GoRoute(path: '/profile/addresses', builder: (_, __) => const SavedAddressesScreen()),
       GoRoute(path: '/profile/payments', builder: (_, __) => const PaymentHistoryScreen()),
       GoRoute(path: '/profile/reviews', builder: (_, __) => const MyReviewsScreen()),

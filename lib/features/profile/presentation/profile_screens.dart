@@ -1,118 +1,353 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/services/data_sync.dart';
 import '../../../core/theme/usrexo_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../home/data/home_repository.dart';
+import '../../owner/data/owner_repository.dart';
 
-class ProfileScreen extends ConsumerWidget {
+class ProfileScreen extends ConsumerStatefulWidget {
   const ProfileScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<ProfileScreen> createState() => _ProfileScreenState();
+}
+
+class _ProfileScreenState extends ConsumerState<ProfileScreen> {
+  bool _deleting = false;
+
+  Future<void> _confirmLogout() async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Log out?'),
+        content: const Text('You will need to sign in again to manage bookings and messages.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: UsrexoColors.navy),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Log out'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+    DataSync.refreshAllOnLogout(ref);
+    await ref.read(authProvider.notifier).logout();
+  }
+
+  Future<void> _confirmDeleteAccount() async {
+    if (_deleting) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Delete account permanently?'),
+        content: const Text(
+          'Your personal profile, saved addresses, and active listings will be permanently removed or paused. '
+          'Accounts with active bookings or pending payouts cannot be deleted until settled.',
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFBE123C)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Delete Account'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    setState(() => _deleting = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(dioProvider).delete('/me');
+      if (!mounted) return;
+      DataSync.refreshAllOnLogout(ref);
+      await ref.read(authProvider.notifier).logout();
+      messenger.showSnackBar(const SnackBar(content: Text('Your account has been deleted.')));
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(extractApiError(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final user = ref.watch(authProvider).user;
     final isOwner = ref.watch(appModeProvider) == AppMode.owner;
 
-    return ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Container(
-          padding: const EdgeInsets.all(18),
-          decoration: BoxDecoration(color: UsrexoColors.navy, borderRadius: BorderRadius.circular(22)),
-          child: Column(
-            children: [
-              Row(
-                children: [
-                  CircleAvatar(
-                    radius: 26,
-                    backgroundColor: UsrexoColors.orange,
-                    child: Text(
-                      (mapVal(user, 'name')?.toString() ?? 'U').substring(0, 1).toUpperCase(),
-                      style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 18),
-                    ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(mapVal(user, 'name')?.toString() ?? 'Usrexo Member', style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16)),
-                        Text(mapVal(user, 'phone')?.toString() ?? '', style: const TextStyle(color: Colors.white70, fontSize: 12)),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: !isOwner ? Colors.white : Colors.white12,
-                        foregroundColor: !isOwner ? UsrexoColors.navy : Colors.white70,
-                        padding: const EdgeInsets.symmetric(vertical: 10),
+    final name = mapVal(user, 'name')?.toString().trim().isNotEmpty == true
+        ? mapVal(user, 'name').toString().trim()
+        : 'Usrexo Member';
+    final phone = mapVal(user, 'phone')?.toString().trim() ?? '';
+    final email = mapVal(user, 'email')?.toString().trim() ?? '';
+    final contactSubtitle = phone.isNotEmpty ? phone : email;
+    final avatarUrl = mapVal(user, 'avatarUrl')?.toString().trim() ?? '';
+    final hasAvatar = avatarUrl.startsWith('http');
+    final reviewCount = (mapVal(user, 'reviewCount') as num?)?.toInt() ?? 0;
+    final rating = (mapVal(user, 'rating') as num?) ?? 0;
+    final kycStatus = mapVal(user, 'kycStatus')?.toString() ?? 'UNVERIFIED';
+
+    return RefreshIndicator(
+      onRefresh: () => ref.read(authProvider.notifier).refreshUser(),
+      child: ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
+        children: [
+          // Navy Profile Header Card
+          Container(
+            padding: const EdgeInsets.all(18),
+            decoration: BoxDecoration(
+              color: UsrexoColors.navy,
+              borderRadius: BorderRadius.circular(22),
+            ),
+            child: Column(
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: 54,
+                      height: 54,
+                      decoration: const BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: UsrexoColors.orange,
                       ),
-                      onPressed: () {
-                        ref.read(appModeProvider.notifier).state = AppMode.renter;
-                        ref.read(selectedTabProvider.notifier).state = 0;
-                      },
-                      child: const Text('Renter Mode', style: TextStyle(fontSize: 12)),
+                      clipBehavior: Clip.antiAlias,
+                      child: hasAvatar
+                          ? Image.network(
+                              avatarUrl,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Center(
+                                child: Text(
+                                  name.substring(0, 1).toUpperCase(),
+                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 20),
+                                ),
+                              ),
+                            )
+                          : Center(
+                              child: Text(
+                                name.substring(0, 1).toUpperCase(),
+                                style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 20),
+                              ),
+                            ),
                     ),
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: isOwner ? UsrexoColors.orange : Colors.white12,
-                        foregroundColor: Colors.white,
-                        padding: const EdgeInsets.symmetric(vertical: 10),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 16.5),
+                          ),
+                          if (contactSubtitle.isNotEmpty) ...[
+                            const SizedBox(height: 2),
+                            Text(
+                              contactSubtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(color: Colors.white70, fontSize: 12),
+                            ),
+                          ],
+                          const SizedBox(height: 6),
+                          Wrap(
+                            spacing: 6,
+                            children: [
+                              if (reviewCount > 0)
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(color: Colors.white12, borderRadius: BorderRadius.circular(999)),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.star_rounded, size: 12, color: UsrexoColors.orange),
+                                      const SizedBox(width: 3),
+                                      Text(
+                                        '${rating.toStringAsFixed(1)} ($reviewCount)',
+                                        style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              if (kycStatus == 'VERIFIED')
+                                Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                                  decoration: BoxDecoration(color: const Color(0xFF059669), borderRadius: BorderRadius.circular(999)),
+                                  child: const Text(
+                                    'Verified',
+                                    style: TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.w700),
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ],
                       ),
-                      onPressed: () {
-                        ref.read(appModeProvider.notifier).state = AppMode.owner;
-                        ref.read(selectedTabProvider.notifier).state = 0;
-                      },
-                      child: const Text('Owner Mode', style: TextStyle(fontSize: 12)),
                     ),
-                  ),
-                ],
-              ),
-            ],
+                    IconButton(
+                      tooltip: 'Edit Profile',
+                      style: IconButton.styleFrom(backgroundColor: Colors.white12, foregroundColor: Colors.white),
+                      onPressed: () => context.push('/profile/edit'),
+                      icon: const Icon(Icons.edit_outlined, size: 18),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 16),
+                Row(
+                  children: [
+                    Expanded(
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: !isOwner ? Colors.white : Colors.white12,
+                          foregroundColor: !isOwner ? UsrexoColors.navy : Colors.white70,
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                        ),
+                        onPressed: () {
+                          ref.read(appModeProvider.notifier).state = AppMode.renter;
+                          ref.read(selectedTabProvider.notifier).state = 0;
+                        },
+                        child: const Text('Renter Mode', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: isOwner ? UsrexoColors.orange : Colors.white12,
+                          foregroundColor: Colors.white,
+                          padding: const EdgeInsets.symmetric(vertical: 10),
+                        ),
+                        onPressed: () {
+                          ref.read(appModeProvider.notifier).state = AppMode.owner;
+                          ref.read(selectedTabProvider.notifier).state = 0;
+                        },
+                        child: const Text('Owner Mode', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
-        const SizedBox(height: 16),
-        Container(
-          decoration: BoxDecoration(color: UsrexoColors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: UsrexoColors.ivoryBorder)),
-          child: Column(
+
+          const SizedBox(height: 18),
+          const _SectionLabel('ACCOUNT'),
+          _MenuGroup(
             children: [
-              _MenuTile(icon: Icons.location_on_outlined, title: 'Saved Addresses', onTap: () => context.push('/profile/addresses')),
+              _MenuTile(icon: Icons.person_outline_rounded, title: 'Edit Profile', subtitle: 'Name, phone number & photo', onTap: () => context.push('/profile/edit')),
               const Divider(height: 1, color: UsrexoColors.ivoryBorder),
-              _MenuTile(icon: Icons.credit_card_rounded, title: 'Payment History', onTap: () => context.push('/profile/payments')),
-              const Divider(height: 1, color: UsrexoColors.ivoryBorder),
-              _MenuTile(icon: Icons.star_outline_rounded, title: 'My Reviews', onTap: () => context.push('/profile/reviews')),
+              _MenuTile(icon: Icons.location_on_outlined, title: 'Saved Addresses', subtitle: 'Manage pickup & delivery locations', onTap: () => context.push('/profile/addresses')),
               const Divider(height: 1, color: UsrexoColors.ivoryBorder),
               _MenuTile(icon: Icons.notifications_none_rounded, title: 'Notifications', onTap: () => context.push('/notifications')),
+            ],
+          ),
+
+          const SizedBox(height: 16),
+          _SectionLabel(isOwner ? 'OWNER & ACTIVITY' : 'PAYMENTS & ACTIVITY'),
+          _MenuGroup(
+            children: [
+              if (isOwner) ...[
+                _MenuTile(
+                  icon: Icons.account_balance_wallet_outlined,
+                  title: 'Earnings & Payouts',
+                  subtitle: 'Track net income & settlement status',
+                  accentColor: UsrexoColors.orangeDeep,
+                  onTap: () => context.push('/owner/earnings'),
+                ),
+                const Divider(height: 1, color: UsrexoColors.ivoryBorder),
+              ],
+              _MenuTile(icon: Icons.credit_card_rounded, title: 'Payment History', subtitle: 'Transactions & refundable deposits', onTap: () => context.push('/profile/payments')),
               const Divider(height: 1, color: UsrexoColors.ivoryBorder),
+              _MenuTile(icon: Icons.star_outline_rounded, title: 'My Reviews', onTap: () => context.push('/profile/reviews')),
+            ],
+          ),
+
+          const SizedBox(height: 16),
+          const _SectionLabel('SUPPORT & LEGAL'),
+          _MenuGroup(
+            children: [
               _MenuTile(icon: Icons.help_outline_rounded, title: 'Help & Support', onTap: () => context.push('/profile/support')),
               const Divider(height: 1, color: UsrexoColors.ivoryBorder),
               _MenuTile(icon: Icons.shield_outlined, title: 'Policies & Terms', onTap: () => context.push('/profile/policies')),
             ],
           ),
-        ),
-        const SizedBox(height: 16),
-        OutlinedButton.icon(
-          style: OutlinedButton.styleFrom(foregroundColor: Colors.redAccent),
-          onPressed: () async {
-            DataSync.refreshAllOnLogout(ref);
-            await ref.read(authProvider.notifier).logout();
-          },
-          icon: const Icon(Icons.logout_rounded),
-          label: const Text('Log out'),
-        ),
-      ],
+
+          const SizedBox(height: 18),
+          OutlinedButton.icon(
+            style: OutlinedButton.styleFrom(
+              foregroundColor: UsrexoColors.navy,
+              side: const BorderSide(color: UsrexoColors.ivoryBorder),
+              backgroundColor: UsrexoColors.white,
+              padding: const EdgeInsets.symmetric(vertical: 13),
+            ),
+            onPressed: _deleting ? null : _confirmLogout,
+            icon: const Icon(Icons.logout_rounded, size: 18),
+            label: const Text('Log out', style: TextStyle(fontWeight: FontWeight.w700)),
+          ),
+          const SizedBox(height: 8),
+          TextButton.icon(
+            style: TextButton.styleFrom(foregroundColor: const Color(0xFFBE123C)),
+            onPressed: _deleting ? null : _confirmDeleteAccount,
+            icon: _deleting
+                ? const SizedBox(width: 15, height: 15, child: CircularProgressIndicator(strokeWidth: 2, color: Color(0xFFBE123C)))
+                : const Icon(Icons.delete_forever_outlined, size: 18),
+            label: Text(
+              _deleting ? 'Deleting account...' : 'Delete Account',
+              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5),
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Center(
+            child: Text(
+              'Usrexo v1.0.0',
+              style: TextStyle(fontSize: 11, color: Colors.black38, fontWeight: FontWeight.w600),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SectionLabel extends StatelessWidget {
+  final String text;
+  const _SectionLabel(this.text);
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4, bottom: 7),
+      child: Text(
+        text,
+        style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: Colors.black45, letterSpacing: 0.7),
+      ),
+    );
+  }
+}
+
+class _MenuGroup extends StatelessWidget {
+  final List<Widget> children;
+  const _MenuGroup({required this.children});
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      decoration: BoxDecoration(
+        color: UsrexoColors.white,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: UsrexoColors.ivoryBorder),
+      ),
+      child: Column(children: children),
     );
   }
 }
@@ -120,19 +355,222 @@ class ProfileScreen extends ConsumerWidget {
 class _MenuTile extends StatelessWidget {
   final IconData icon;
   final String title;
+  final String? subtitle;
+  final Color? accentColor;
   final VoidCallback onTap;
-  const _MenuTile({required this.icon, required this.title, required this.onTap});
+
+  const _MenuTile({
+    required this.icon,
+    required this.title,
+    this.subtitle,
+    this.accentColor,
+    required this.onTap,
+  });
 
   @override
   Widget build(BuildContext context) {
     return ListTile(
-      leading: Icon(icon, color: UsrexoColors.navy),
-      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13)),
+      leading: Icon(icon, color: accentColor ?? UsrexoColors.navy, size: 22),
+      title: Text(title, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: UsrexoColors.navy)),
+      subtitle: subtitle != null
+          ? Text(subtitle!, style: const TextStyle(fontSize: 11, color: Colors.black54))
+          : null,
       trailing: const Icon(Icons.chevron_right_rounded, color: Colors.black38),
       onTap: onTap,
     );
   }
 }
+
+// ---- EDIT PROFILE ----
+
+class EditProfileScreen extends ConsumerStatefulWidget {
+  const EditProfileScreen({super.key});
+
+  @override
+  ConsumerState<EditProfileScreen> createState() => _EditProfileScreenState();
+}
+
+class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
+  final _formKey = GlobalKey<FormState>();
+  final _picker = ImagePicker();
+  late final TextEditingController _nameCtrl;
+  late final TextEditingController _phoneCtrl;
+  late final TextEditingController _locationCtrl;
+  String? _avatarUrl;
+  bool _uploadingAvatar = false;
+  bool _saving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    final user = ref.read(authProvider).user;
+    _nameCtrl = TextEditingController(text: mapVal(user, 'name')?.toString() ?? '');
+    _phoneCtrl = TextEditingController(text: mapVal(user, 'phone')?.toString() ?? '');
+    _locationCtrl = TextEditingController(text: mapVal(user, 'location')?.toString() ?? '');
+    _avatarUrl = mapVal(user, 'avatarUrl')?.toString();
+  }
+
+  @override
+  void dispose() {
+    _nameCtrl.dispose();
+    _phoneCtrl.dispose();
+    _locationCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _pickAvatar() async {
+    if (_uploadingAvatar) return;
+    final file = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 80);
+    if (file == null) return;
+    setState(() => _uploadingAvatar = true);
+    try {
+      final url = await ref.read(ownerRepositoryProvider).uploadImage(file, folder: 'avatars');
+      if (mounted) setState(() => _avatarUrl = url);
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(extractApiError(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _uploadingAvatar = false);
+    }
+  }
+
+  Future<void> _save() async {
+    if (!_formKey.currentState!.validate() || _saving) return;
+    setState(() => _saving = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      final phone = _phoneCtrl.text.trim();
+      final location = _locationCtrl.text.trim();
+      await ref.read(dioProvider).patch('/me', data: {
+        'name': _nameCtrl.text.trim(),
+        if (phone.isNotEmpty) 'phone': phone,
+        if (location.isNotEmpty) 'location': location,
+        if (_avatarUrl != null && _avatarUrl!.isNotEmpty) 'avatarUrl': _avatarUrl,
+      });
+      await ref.read(authProvider.notifier).refreshUser();
+      if (!mounted) return;
+      messenger.showSnackBar(const SnackBar(content: Text('Profile updated!')));
+      context.pop();
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(extractApiError(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final email = mapVal(ref.watch(authProvider).user, 'email')?.toString() ?? '';
+    final hasAvatar = _avatarUrl != null && _avatarUrl!.startsWith('http');
+    final initial = _nameCtrl.text.trim().isNotEmpty ? _nameCtrl.text.trim().substring(0, 1).toUpperCase() : 'U';
+
+    return Scaffold(
+      backgroundColor: UsrexoColors.ivory,
+      appBar: AppBar(
+        backgroundColor: UsrexoColors.white,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('Edit Profile', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: UsrexoColors.navy)),
+      ),
+      body: Form(
+        key: _formKey,
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            Center(
+              child: Stack(
+                children: [
+                  Container(
+                    width: 88,
+                    height: 88,
+                    decoration: const BoxDecoration(shape: BoxShape.circle, color: UsrexoColors.navy),
+                    clipBehavior: Clip.antiAlias,
+                    child: hasAvatar
+                        ? Image.network(_avatarUrl!, fit: BoxFit.cover)
+                        : Center(
+                            child: Text(initial, style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w800)),
+                          ),
+                  ),
+                  Positioned(
+                    right: 0,
+                    bottom: 0,
+                    child: InkWell(
+                      onTap: _uploadingAvatar ? null : _pickAvatar,
+                      borderRadius: BorderRadius.circular(999),
+                      child: Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: UsrexoColors.orange,
+                          shape: BoxShape.circle,
+                          border: Border.all(color: Colors.white, width: 2),
+                        ),
+                        child: _uploadingAvatar
+                            ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                            : const Icon(Icons.camera_alt_rounded, size: 15, color: Colors.white),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: UsrexoColors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: UsrexoColors.ivoryBorder),
+              ),
+              child: Column(
+                children: [
+                  TextFormField(
+                    controller: _nameCtrl,
+                    decoration: const InputDecoration(labelText: 'Full Name *'),
+                    validator: (v) => (v == null || v.trim().length < 2) ? 'Enter at least 2 characters' : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _phoneCtrl,
+                    keyboardType: TextInputType.phone,
+                    decoration: const InputDecoration(labelText: 'Mobile Number', hintText: '+91 98765 43210'),
+                    validator: (v) {
+                      final trimmed = v?.trim() ?? '';
+                      if (trimmed.isEmpty) return null;
+                      return RegExp(r'^[+\d\s-]{10,16}$').hasMatch(trimmed) ? null : 'Enter a valid mobile number';
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _locationCtrl,
+                    decoration: const InputDecoration(labelText: 'Neighbourhood / City', hintText: 'e.g. Indiranagar, Bengaluru'),
+                  ),
+                  if (email.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    TextFormField(
+                      initialValue: email,
+                      enabled: false,
+                      decoration: const InputDecoration(labelText: 'Email (Linked Account)'),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const SizedBox(height: 20),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: UsrexoColors.orange, padding: const EdgeInsets.symmetric(vertical: 15)),
+              onPressed: (_saving || _uploadingAvatar) ? null : _save,
+              child: Text(_saving ? 'Saving...' : 'Save Profile', style: const TextStyle(fontWeight: FontWeight.w800)),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+// ---- SAVED ADDRESSES ----
 
 class SavedAddressesScreen extends ConsumerStatefulWidget {
   const SavedAddressesScreen({super.key});
@@ -142,82 +580,231 @@ class SavedAddressesScreen extends ConsumerStatefulWidget {
 }
 
 class _SavedAddressesScreenState extends ConsumerState<SavedAddressesScreen> {
+  final _formKey = GlobalKey<FormState>();
   final _labelCtrl = TextEditingController(text: 'Home');
   final _line1Ctrl = TextEditingController();
-  final _cityCtrl = TextEditingController(text: 'Noida');
-  final _pinCtrl = TextEditingController(text: '201309');
+  final _cityCtrl = TextEditingController();
+  final _pinCtrl = TextEditingController();
+  bool _saving = false;
+  final Set<String> _deletingIds = {};
+
+  static const _labelPresets = ['Home', 'Work', 'Other'];
+
+  @override
+  void dispose() {
+    _labelCtrl.dispose();
+    _line1Ctrl.dispose();
+    _cityCtrl.dispose();
+    _pinCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _saveAddress() async {
+    if (!_formKey.currentState!.validate() || _saving) return;
+    setState(() => _saving = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(dioProvider).post('/me/addresses', data: {
+        'label': _labelCtrl.text.trim(),
+        'line1': _line1Ctrl.text.trim(),
+        'city': _cityCtrl.text.trim(),
+        'pincode': _pinCtrl.text.trim(),
+      });
+      await ref.read(authProvider.notifier).refreshUser();
+      if (!mounted) return;
+      _line1Ctrl.clear();
+      _cityCtrl.clear();
+      _pinCtrl.clear();
+      messenger.showSnackBar(const SnackBar(content: Text('Address saved!')));
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(extractApiError(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _deleteAddress(Map<String, dynamic> addr) async {
+    final id = addr['id'].toString();
+    if (_deletingIds.contains(id)) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Remove address?'),
+        content: Text('Delete "${addr['label'] ?? 'Address'}" from your saved addresses?'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFBE123C)),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (ok != true || !mounted) return;
+
+    setState(() => _deletingIds.add(id));
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(dioProvider).delete('/me/addresses/$id');
+      await ref.read(authProvider.notifier).refreshUser();
+      if (!mounted) return;
+      messenger.showSnackBar(const SnackBar(content: Text('Address removed.')));
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(extractApiError(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _deletingIds.remove(id));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final addresses = (mapVal(ref.watch(authProvider).user, 'addresses') as List?) ?? [];
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Saved Addresses')),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          ...addresses.map((a) {
-            final addr = a as Map<String, dynamic>;
-            return Card(
-              elevation: 0,
-              margin: const EdgeInsets.only(bottom: 10),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: UsrexoColors.ivoryBorder)),
-              child: ListTile(
-                title: Text(addr['label']?.toString() ?? 'Address', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-                subtitle: Text('${addr['line1']}, ${addr['city']} - ${addr['pincode']}', style: const TextStyle(fontSize: 12)),
-                trailing: IconButton(
-                  icon: const Icon(Icons.delete_outline, color: Colors.redAccent),
-                  onPressed: () async {
-                    await ref.read(dioProvider).delete('/me/addresses/${addr['id']}');
-                    await ref.read(authProvider.notifier).refreshUser();
-                  },
+      backgroundColor: UsrexoColors.ivory,
+      appBar: AppBar(
+        backgroundColor: UsrexoColors.white,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('Saved Addresses', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: UsrexoColors.navy)),
+      ),
+      body: RefreshIndicator(
+        onRefresh: () => ref.read(authProvider.notifier).refreshUser(),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            if (addresses.isEmpty)
+              Container(
+                margin: const EdgeInsets.only(bottom: 14),
+                padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 20),
+                decoration: BoxDecoration(
+                  color: UsrexoColors.white,
+                  borderRadius: BorderRadius.circular(16),
+                  border: Border.all(color: UsrexoColors.ivoryBorder),
                 ),
-              ),
-            );
-          }),
-          const SizedBox(height: 12),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(color: UsrexoColors.white, borderRadius: BorderRadius.circular(18), border: Border.all(color: UsrexoColors.ivoryBorder)),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                const Text('Add New Address', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14)),
-                const SizedBox(height: 10),
-                TextField(controller: _labelCtrl, decoration: const InputDecoration(labelText: 'Label')),
-                const SizedBox(height: 8),
-                TextField(controller: _line1Ctrl, decoration: const InputDecoration(labelText: 'Flat / Street / Area')),
-                const SizedBox(height: 8),
-                Row(
+                child: const Column(
                   children: [
-                    Expanded(child: TextField(controller: _cityCtrl, decoration: const InputDecoration(labelText: 'City'))),
-                    const SizedBox(width: 8),
-                    Expanded(child: TextField(controller: _pinCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'PIN Code'))),
+                    Icon(Icons.location_off_outlined, size: 28, color: Colors.black38),
+                    SizedBox(height: 8),
+                    Text('No saved addresses yet', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: UsrexoColors.navy)),
+                    SizedBox(height: 2),
+                    Text('Add your pickup or delivery address below.', style: TextStyle(fontSize: 11.5, color: Colors.black54)),
                   ],
                 ),
-                const SizedBox(height: 12),
-                ElevatedButton(
-                  onPressed: () async {
-                    if (_line1Ctrl.text.trim().isEmpty) return;
-                    await ref.read(dioProvider).post('/me/addresses', data: {
-                      'label': _labelCtrl.text.trim(),
-                      'line1': _line1Ctrl.text.trim(),
-                      'city': _cityCtrl.text.trim(),
-                      'pincode': _pinCtrl.text.trim(),
-                    });
-                    _line1Ctrl.clear();
-                    await ref.read(authProvider.notifier).refreshUser();
-                  },
-                  child: const Text('Save Address'),
+              )
+            else
+              ...addresses.map((a) {
+                final addr = a as Map<String, dynamic>;
+                final id = addr['id'].toString();
+                final isBusy = _deletingIds.contains(id);
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 10),
+                  decoration: BoxDecoration(
+                    color: UsrexoColors.white,
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: UsrexoColors.ivoryBorder),
+                  ),
+                  child: ListTile(
+                    leading: const CircleAvatar(
+                      radius: 18,
+                      backgroundColor: UsrexoColors.navySoft,
+                      child: Icon(Icons.location_on_outlined, size: 18, color: UsrexoColors.navy),
+                    ),
+                    title: Text(addr['label']?.toString() ?? 'Address', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: UsrexoColors.navy)),
+                    subtitle: Text('${addr['line1']}, ${addr['city']} - ${addr['pincode']}', style: const TextStyle(fontSize: 12, color: Colors.black54)),
+                    trailing: IconButton(
+                      icon: isBusy
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2))
+                          : const Icon(Icons.delete_outline_rounded, color: Color(0xFFBE123C)),
+                      onPressed: isBusy ? null : () => _deleteAddress(addr),
+                    ),
+                  ),
+                );
+              }),
+            const SizedBox(height: 8),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: UsrexoColors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: UsrexoColors.ivoryBorder),
+              ),
+              child: Form(
+                key: _formKey,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    const Text('Add New Address', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: UsrexoColors.navy)),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      children: _labelPresets
+                          .map((preset) => ChoiceChip(
+                                label: Text(preset, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                                selected: _labelCtrl.text.trim() == preset,
+                                onSelected: (_) => setState(() => _labelCtrl.text = preset),
+                              ))
+                          .toList(),
+                    ),
+                    const SizedBox(height: 8),
+                    TextFormField(
+                      controller: _labelCtrl,
+                      decoration: const InputDecoration(labelText: 'Label *'),
+                      validator: (v) => (v == null || v.trim().isEmpty) ? 'Enter a label' : null,
+                    ),
+                    const SizedBox(height: 10),
+                    TextFormField(
+                      controller: _line1Ctrl,
+                      decoration: const InputDecoration(labelText: 'Flat / Street / Area *', hintText: 'e.g. Tower B, Flat 904, MG Road'),
+                      validator: (v) => (v == null || v.trim().length < 5) ? 'Enter a full street address' : null,
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: TextFormField(
+                            controller: _cityCtrl,
+                            decoration: const InputDecoration(labelText: 'City *', hintText: 'e.g. Bengaluru'),
+                            validator: (v) => (v == null || v.trim().isEmpty) ? 'Required' : null,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: TextFormField(
+                            controller: _pinCtrl,
+                            keyboardType: TextInputType.number,
+                            maxLength: 6,
+                            decoration: const InputDecoration(labelText: 'PIN Code *', counterText: ''),
+                            validator: (v) {
+                              final t = v?.trim() ?? '';
+                              return RegExp(r'^\d{6}$').hasMatch(t) ? null : '6-digit PIN';
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    ElevatedButton(
+                      style: ElevatedButton.styleFrom(backgroundColor: UsrexoColors.navy, padding: const EdgeInsets.symmetric(vertical: 14)),
+                      onPressed: _saving ? null : _saveAddress,
+                      child: Text(_saving ? 'Saving...' : 'Save Address', style: const TextStyle(fontWeight: FontWeight.w800)),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
 }
+
+// ---- PAYMENT HISTORY ----
 
 final myPaymentsProvider = FutureProvider<List<dynamic>>((ref) async {
   final res = await ref.watch(dioProvider).get('/payments');
@@ -230,41 +817,112 @@ class PaymentHistoryScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(myPaymentsProvider);
+    final dateFmt = DateFormat('d MMM yyyy');
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Payment History')),
+      backgroundColor: UsrexoColors.ivory,
+      appBar: AppBar(
+        backgroundColor: UsrexoColors.white,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('Payment History', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: UsrexoColors.navy)),
+      ),
       body: async.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, __) => const Center(child: Text('Could not load payments')),
-        data: (items) => items.isEmpty
-            ? const EmptyStateCard(icon: Icons.credit_card_off_rounded, title: 'No transactions yet')
-            : ListView.builder(
-                padding: const EdgeInsets.all(16),
-                itemCount: items.length,
-                itemBuilder: (_, i) {
-                  final p = items[i] as Map<String, dynamic>;
-                  return Card(
-                    elevation: 0,
-                    margin: const EdgeInsets.only(bottom: 10),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: UsrexoColors.ivoryBorder)),
-                    child: ListTile(
-                      title: Text(mapVal(p['booking'], 'code')?.toString() ?? p['gatewayRef'].toString(), style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-                      subtitle: Text('Rental ${formatINR(p['rentalAmount'] as num?)} + Deposit ${formatINR(p['depositAmount'] as num?)}', style: const TextStyle(fontSize: 11)),
-                      trailing: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        crossAxisAlignment: CrossAxisAlignment.end,
-                        children: [
-                          Text(formatINR(p['totalAmount'] as num?), style: const TextStyle(fontWeight: FontWeight.w800)),
-                          StatusBadge(status: p['status']?.toString() ?? 'PAID'),
-                        ],
-                      ),
+        loading: () => const Center(child: CircularProgressIndicator(color: UsrexoColors.navy)),
+        error: (_, __) => EmptyStateCard(
+          icon: Icons.cloud_off_rounded,
+          title: 'Could not load payments',
+          actionLabel: 'Retry',
+          onAction: () => ref.invalidate(myPaymentsProvider),
+        ),
+        data: (items) => RefreshIndicator(
+          onRefresh: () => ref.refresh(myPaymentsProvider.future),
+          child: items.isEmpty
+              ? ListView(
+                  children: const [
+                    SizedBox(height: 60),
+                    EmptyStateCard(
+                      icon: Icons.credit_card_off_rounded,
+                      title: 'No transactions yet',
+                      subtitle: 'Completed booking payments and deposit statuses will appear here.',
                     ),
-                  );
-                },
-              ),
+                  ],
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: items.length,
+                  itemBuilder: (_, i) {
+                    final p = items[i] as Map<String, dynamic>;
+                    final bookingId = p['bookingId']?.toString();
+                    final prodName = mapVal(mapVal(p['booking'], 'product'), 'name')?.toString();
+                    final code = mapVal(p['booking'], 'code')?.toString() ?? p['gatewayRef']?.toString() ?? '';
+                    final dt = DateTime.tryParse(p['createdAt']?.toString() ?? '')?.toLocal();
+                    final method = (p['method']?.toString() ?? '').replaceAll('_', ' ');
+                    final depositStatus = p['depositStatus']?.toString() ?? 'HELD';
+
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      decoration: BoxDecoration(
+                        color: UsrexoColors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: UsrexoColors.ivoryBorder),
+                      ),
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: (bookingId != null && bookingId.isNotEmpty)
+                            ? () => context.push('/bookings/$bookingId')
+                            : null,
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      prodName ?? code,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: UsrexoColors.navy),
+                                    ),
+                                  ),
+                                  Text(
+                                    formatINR(p['totalAmount'] as num?),
+                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: UsrexoColors.navy),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                [code, if (dt != null) dateFmt.format(dt), if (method.isNotEmpty) method].join(' • '),
+                                style: const TextStyle(fontSize: 11, color: Colors.black54),
+                              ),
+                              const SizedBox(height: 8),
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: Text(
+                                      'Rental ${formatINR(p['rentalAmount'] as num?)} + Deposit ${formatINR(p['depositAmount'] as num?)} ($depositStatus)',
+                                      style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.black54),
+                                    ),
+                                  ),
+                                  StatusBadge(status: p['status']?.toString() ?? 'PAID'),
+                                ],
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+        ),
       ),
     );
   }
 }
+
+// ---- HELP & SUPPORT ----
 
 class HelpSupportScreen extends ConsumerStatefulWidget {
   const HelpSupportScreen({super.key});
@@ -276,12 +934,59 @@ class HelpSupportScreen extends ConsumerStatefulWidget {
 class _HelpSupportScreenState extends ConsumerState<HelpSupportScreen> {
   final _descCtrl = TextEditingController();
   String _subject = 'Payment / Deposit Refund Query';
+  bool _submitting = false;
+
+  @override
+  void dispose() {
+    _descCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submitTicket() async {
+    if (_submitting) return;
+    final desc = _descCtrl.text.trim();
+    if (desc.length < 10) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Please share at least 10 characters so we can help you faster.')),
+      );
+      return;
+    }
+    setState(() => _submitting = true);
+    final messenger = ScaffoldMessenger.of(context);
+    try {
+      await ref.read(dioProvider).post('/reports', data: {
+        'targetType': 'USER',
+        'targetId': 'support',
+        'targetLabel': _subject,
+        'reason': _subject,
+        'description': desc,
+      });
+      if (!mounted) return;
+      _descCtrl.clear();
+      messenger.showSnackBar(const SnackBar(content: Text('Support ticket submitted to Usrexo Admin.')));
+    } catch (e) {
+      if (mounted) {
+        messenger.showSnackBar(SnackBar(content: Text(extractApiError(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _submitting = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final settings = (mapVal(ref.watch(homeDataProvider).valueOrNull, 'settings') as Map?) ?? {};
+    final email = settings['supportEmail']?.toString().trim() ?? '';
+    final phone = settings['supportPhone']?.toString().trim() ?? '';
+    final contactLine = [if (email.isNotEmpty) email, if (phone.isNotEmpty) phone].join(' • ');
+
     return Scaffold(
-      appBar: AppBar(title: const Text('Help & Support')),
+      backgroundColor: UsrexoColors.ivory,
+      appBar: AppBar(
+        backgroundColor: UsrexoColors.white,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('Help & Support', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: UsrexoColors.navy)),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -293,45 +998,57 @@ class _HelpSupportScreenState extends ConsumerState<HelpSupportScreen> {
               children: [
                 const Text('Usrexo Care Desk', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
                 const SizedBox(height: 4),
-                Text('${settings['supportEmail'] ?? 'care@usrexo.in'} • ${settings['supportPhone'] ?? '+91 1800-102-8790'}', style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                Text(
+                  contactLine.isNotEmpty ? contactLine : 'Submit a ticket below and our team will respond shortly.',
+                  style: const TextStyle(color: Colors.white70, fontSize: 12),
+                ),
               ],
             ),
           ),
           const SizedBox(height: 16),
-          DropdownButtonFormField<String>(
-            initialValue: _subject,
-            items: const [
-              DropdownMenuItem(value: 'Payment / Deposit Refund Query', child: Text('Payment / Deposit Refund Query')),
-              DropdownMenuItem(value: 'Handover or Return OTP issue', child: Text('Handover or Return OTP issue')),
-              DropdownMenuItem(value: 'Report a suspicious user', child: Text('Report a suspicious user')),
-            ],
-            onChanged: (v) => setState(() => _subject = v ?? _subject),
-          ),
-          const SizedBox(height: 10),
-          TextField(controller: _descCtrl, maxLines: 4, decoration: const InputDecoration(hintText: 'Share booking code or details...')),
-          const SizedBox(height: 14),
-          ElevatedButton(
-            style: ElevatedButton.styleFrom(backgroundColor: UsrexoColors.orange),
-            onPressed: () async {
-              final messenger = ScaffoldMessenger.of(context);
-              await ref.read(dioProvider).post('/reports', data: {
-                'targetType': 'USER',
-                'targetId': 'support',
-                'targetLabel': _subject,
-                'reason': _subject,
-                'description': _descCtrl.text.trim().isEmpty ? _subject : _descCtrl.text.trim(),
-              });
-              if (!mounted) return;
-              _descCtrl.clear();
-              messenger.showSnackBar(const SnackBar(content: Text('Support ticket submitted to Usrexo Admin')));
-            },
-            child: const Text('Submit Support Ticket'),
+          Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: UsrexoColors.white,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: UsrexoColors.ivoryBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                DropdownButtonFormField<String>(
+                  initialValue: _subject,
+                  decoration: const InputDecoration(labelText: 'Topic'),
+                  items: const [
+                    DropdownMenuItem(value: 'Payment / Deposit Refund Query', child: Text('Payment / Deposit Refund Query')),
+                    DropdownMenuItem(value: 'Handover or Return OTP issue', child: Text('Handover or Return OTP issue')),
+                    DropdownMenuItem(value: 'Report a suspicious user', child: Text('Report a suspicious user')),
+                    DropdownMenuItem(value: 'Account or listing help', child: Text('Account or listing help')),
+                  ],
+                  onChanged: (v) => setState(() => _subject = v ?? _subject),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: _descCtrl,
+                  maxLines: 4,
+                  decoration: const InputDecoration(hintText: 'Share booking code or details...'),
+                ),
+                const SizedBox(height: 14),
+                ElevatedButton(
+                  style: ElevatedButton.styleFrom(backgroundColor: UsrexoColors.orange, padding: const EdgeInsets.symmetric(vertical: 14)),
+                  onPressed: _submitting ? null : _submitTicket,
+                  child: Text(_submitting ? 'Submitting...' : 'Submit Support Ticket', style: const TextStyle(fontWeight: FontWeight.w800)),
+                ),
+              ],
+            ),
           ),
         ],
       ),
     );
   }
 }
+
+// ---- POLICIES ----
 
 class PoliciesScreen extends ConsumerWidget {
   const PoliciesScreen({super.key});
@@ -347,7 +1064,12 @@ class PoliciesScreen extends ConsumerWidget {
     ];
 
     return Scaffold(
-      appBar: AppBar(title: const Text('Policies & Terms')),
+      backgroundColor: UsrexoColors.ivory,
+      appBar: AppBar(
+        backgroundColor: UsrexoColors.white,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('Policies & Terms', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: UsrexoColors.navy)),
+      ),
       body: ListView(
         padding: const EdgeInsets.all(16),
         children: sections
@@ -370,6 +1092,8 @@ class PoliciesScreen extends ConsumerWidget {
   }
 }
 
+// ---- MY REVIEWS ----
+
 final myReviewsProvider = FutureProvider<List<dynamic>>((ref) async {
   final res = await ref.watch(dioProvider).get('/reviews/me');
   return List<dynamic>.from(res.data);
@@ -381,31 +1105,91 @@ class MyReviewsScreen extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final async = ref.watch(myReviewsProvider);
+    final dateFmt = DateFormat('d MMM yyyy');
+
     return Scaffold(
-      appBar: AppBar(title: const Text('My Reviews')),
+      backgroundColor: UsrexoColors.ivory,
+      appBar: AppBar(
+        backgroundColor: UsrexoColors.white,
+        surfaceTintColor: Colors.transparent,
+        title: const Text('My Reviews', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: UsrexoColors.navy)),
+      ),
       body: async.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (_, __) => const Center(child: Text('Could not load reviews')),
-        data: (items) => items.isEmpty
-            ? const EmptyStateCard(icon: Icons.star_outline_rounded, title: 'No reviews yet')
-            : ListView.builder(
-                padding: const EdgeInsets.all(16),
-                itemCount: items.length,
-                itemBuilder: (_, i) {
-                  final r = items[i] as Map<String, dynamic>;
-                  return Card(
-                    elevation: 0,
-                    margin: const EdgeInsets.only(bottom: 10),
-                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14), side: const BorderSide(color: UsrexoColors.ivoryBorder)),
-                    child: ListTile(
-                      title: Text(mapVal(r['product'], 'name')?.toString() ?? 'Item', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
-                      subtitle: Text('${r['comment'] ?? ''}\nBy ${mapVal(r['reviewer'], 'name') ?? 'Member'}', style: const TextStyle(fontSize: 12)),
-                      isThreeLine: true,
-                      trailing: Text('★ ${r['rating']}.0', style: const TextStyle(fontWeight: FontWeight.w800, color: UsrexoColors.orangeDeep)),
+        loading: () => const Center(child: CircularProgressIndicator(color: UsrexoColors.navy)),
+        error: (_, __) => EmptyStateCard(
+          icon: Icons.cloud_off_rounded,
+          title: 'Could not load reviews',
+          actionLabel: 'Retry',
+          onAction: () => ref.invalidate(myReviewsProvider),
+        ),
+        data: (items) => RefreshIndicator(
+          onRefresh: () => ref.refresh(myReviewsProvider.future),
+          child: items.isEmpty
+              ? ListView(
+                  children: const [
+                    SizedBox(height: 60),
+                    EmptyStateCard(
+                      icon: Icons.star_outline_rounded,
+                      title: 'No reviews yet',
+                      subtitle: 'Reviews from completed rentals will appear here.',
                     ),
-                  );
-                },
-              ),
+                  ],
+                )
+              : ListView.builder(
+                  padding: const EdgeInsets.all(16),
+                  itemCount: items.length,
+                  itemBuilder: (_, i) {
+                    final r = items[i] as Map<String, dynamic>;
+                    final dt = DateTime.tryParse(r['createdAt']?.toString() ?? '')?.toLocal();
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: UsrexoColors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: UsrexoColors.ivoryBorder),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Expanded(
+                                child: Text(
+                                  mapVal(r['product'], 'name')?.toString() ?? 'Item',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: UsrexoColors.navy),
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
+                                decoration: BoxDecoration(color: UsrexoColors.orangeSoft, borderRadius: BorderRadius.circular(999)),
+                                child: Text(
+                                  '★ ${r['rating']}.0',
+                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11, color: UsrexoColors.orangeDeep),
+                                ),
+                              ),
+                            ],
+                          ),
+                          if ((r['comment']?.toString() ?? '').trim().isNotEmpty) ...[
+                            const SizedBox(height: 6),
+                            Text(r['comment'].toString(), style: const TextStyle(fontSize: 12.5, color: Colors.black87, height: 1.4)),
+                          ],
+                          const SizedBox(height: 6),
+                          Text(
+                            [
+                              'By ${mapVal(r['reviewer'], 'name') ?? 'Member'}',
+                              if (dt != null) dateFmt.format(dt),
+                            ].join(' • '),
+                            style: const TextStyle(fontSize: 11, color: Colors.black45, fontWeight: FontWeight.w600),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+        ),
       ),
     );
   }
