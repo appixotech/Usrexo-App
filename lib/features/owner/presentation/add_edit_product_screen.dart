@@ -579,6 +579,52 @@ class _AddEditProductScreenState extends ConsumerState<AddEditProductScreen> {
               title: const Text('Ownership Declaration', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13)),
               subtitle: const Text('I confirm I legally own this item and authorize it for rent on Usrexo.', style: TextStyle(fontSize: 11)),
             ),
+            Builder(
+              builder: (_) {
+                final u = ref.watch(authProvider).user;
+                final method = mapVal(u, 'payoutMethod')?.toString() ?? '';
+                final hasPayout = (method == 'UPI' &&
+                        (mapVal(u, 'payoutUpiId')?.toString().trim().isNotEmpty ?? false)) ||
+                    (method == 'BANK' &&
+                        (mapVal(u, 'payoutAccountNumber')?.toString().trim().isNotEmpty ?? false));
+                if (hasPayout) return const SizedBox.shrink();
+                return Padding(
+                  padding: const EdgeInsets.only(top: 10),
+                  child: Material(
+                    color: UsrexoColors.orangeSoft,
+                    borderRadius: BorderRadius.circular(14),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(14),
+                      onTap: () => context.push('/owner/earnings'),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(color: UsrexoColors.orange.withValues(alpha: 0.45)),
+                        ),
+                        child: const Row(
+                          children: [
+                            Icon(Icons.account_balance_outlined, size: 18, color: UsrexoColors.orangeDeep),
+                            SizedBox(width: 9),
+                            Expanded(
+                              child: Text(
+                                'No UPI or Bank Account linked yet. Add one so we can settle your rental payouts.',
+                                style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: UsrexoColors.navy),
+                              ),
+                            ),
+                            SizedBox(width: 6),
+                            Text(
+                              'Add now',
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w800, color: UsrexoColors.orangeDeep),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                );
+              },
+            ),
             const SizedBox(height: 18),
             ElevatedButton(
               style: ElevatedButton.styleFrom(backgroundColor: UsrexoColors.navy, padding: const EdgeInsets.symmetric(vertical: 16)),

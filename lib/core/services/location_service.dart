@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:geolocator/geolocator.dart';
@@ -75,14 +76,23 @@ class SelectedLocation {
   }
 }
 
+String generateLocationSessionToken() {
+  final rnd = Random.secure();
+  final bytes = List<int>.generate(16, (_) => rnd.nextInt(256));
+  return bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+}
+
 class LocationService {
   final Dio _dio;
   LocationService(this._dio);
 
-  Future<List<PlaceSuggestion>> autocomplete(String query) async {
+  Future<List<PlaceSuggestion>> autocomplete(String query, {String? sessionToken}) async {
     final q = query.trim();
     if (q.length < 2) return const [];
-    final res = await _dio.get('/location/autocomplete', queryParameters: {'q': q});
+    final res = await _dio.get('/location/autocomplete', queryParameters: {
+      'q': q,
+      if (sessionToken != null && sessionToken.isNotEmpty) 'sessionToken': sessionToken,
+    });
     final list = (res.data as List?) ?? const [];
     return list
         .map((e) => PlaceSuggestion.fromJson(Map<String, dynamic>.from(e as Map)))
@@ -90,8 +100,11 @@ class LocationService {
         .toList();
   }
 
-  Future<SelectedLocation> resolvePlace(String placeId) async {
-    final res = await _dio.get('/location/place', queryParameters: {'placeId': placeId});
+  Future<SelectedLocation> resolvePlace(String placeId, {String? sessionToken}) async {
+    final res = await _dio.get('/location/place', queryParameters: {
+      'placeId': placeId,
+      if (sessionToken != null && sessionToken.isNotEmpty) 'sessionToken': sessionToken,
+    });
     return SelectedLocation.fromResolved(Map<String, dynamic>.from(res.data as Map));
   }
 

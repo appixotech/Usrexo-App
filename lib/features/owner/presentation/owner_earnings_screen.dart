@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
@@ -345,6 +346,7 @@ class _OwnerEarningsScreenState extends ConsumerState<OwnerEarningsScreen> {
                   final prodName = mapVal(mapVal(po['booking'], 'product'), 'name')?.toString();
                   final dt = DateTime.tryParse(po['createdAt']?.toString() ?? '')?.toLocal();
                   final bank = po['bankAccount']?.toString().trim() ?? '';
+                  final utrRef = po['utrRef']?.toString().trim() ?? '';
 
                   return Container(
                     margin: const EdgeInsets.only(bottom: 10),
@@ -397,6 +399,47 @@ class _OwnerEarningsScreenState extends ConsumerState<OwnerEarningsScreen> {
                                 StatusBadge(status: po['status']?.toString() ?? 'PENDING'),
                               ],
                             ),
+                            if (utrRef.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: () {
+                                  Clipboard.setData(ClipboardData(text: utrRef));
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    const SnackBar(content: Text('UTR reference copied')),
+                                  );
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFECFDF5),
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(color: const Color(0xFFA7F3D0)),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      const Icon(Icons.receipt_long_rounded, size: 13, color: Color(0xFF065F46)),
+                                      const SizedBox(width: 5),
+                                      Flexible(
+                                        child: Text(
+                                          'UTR / Ref: $utrRef',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: Color(0xFF065F46),
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      const Icon(Icons.copy_rounded, size: 12, color: Color(0xFF065F46)),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                            ],
                           ],
                         ),
                       ),

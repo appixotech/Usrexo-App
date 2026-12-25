@@ -51,6 +51,7 @@ class _LocationPickerSheetState extends ConsumerState<_LocationPickerSheet> {
   bool _locating = false;
   String? _error;
   int _seq = 0;
+  String _sessionToken = generateLocationSessionToken();
 
   static const _quickCities = [
     ('Noida Sector 62', 'Noida', 28.6279, 77.3649),
@@ -87,7 +88,9 @@ class _LocationPickerSheetState extends ConsumerState<_LocationPickerSheet> {
   Future<void> _fetchSuggestions(String q) async {
     final seq = ++_seq;
     try {
-      final results = await ref.read(locationServiceProvider).autocomplete(q);
+      final results = await ref
+          .read(locationServiceProvider)
+          .autocomplete(q, sessionToken: _sessionToken);
       if (!mounted || seq != _seq) return;
       setState(() {
         _suggestions = results;
@@ -109,7 +112,10 @@ class _LocationPickerSheetState extends ConsumerState<_LocationPickerSheet> {
       _error = null;
     });
     try {
-      final resolved = await ref.read(locationServiceProvider).resolvePlace(s.placeId);
+      final resolved = await ref
+          .read(locationServiceProvider)
+          .resolvePlace(s.placeId, sessionToken: _sessionToken);
+      _sessionToken = generateLocationSessionToken();
       if (!mounted) return;
       Navigator.pop(context, resolved);
     } catch (e) {

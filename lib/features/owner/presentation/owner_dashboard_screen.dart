@@ -43,6 +43,12 @@ class OwnerDashboardScreen extends ConsumerWidget {
         .where((p) => ['PENDING', 'PROCESSING'].contains((p as Map)['status']))
         .fold<num>(0, (sum, p) => sum + ((p as Map)['netPayout'] as num? ?? 0));
 
+    final payoutMethod = mapVal(user, 'payoutMethod')?.toString() ?? '';
+    final hasPayoutAccount = (payoutMethod == 'UPI' &&
+            (mapVal(user, 'payoutUpiId')?.toString().trim().isNotEmpty ?? false)) ||
+        (payoutMethod == 'BANK' &&
+            (mapVal(user, 'payoutAccountNumber')?.toString().trim().isNotEmpty ?? false));
+
     // Prioritize PENDING requests first while preserving newest-first order
     final sortedRecent = [
       ...bookings.where((b) => (b as Map)['status'] == 'PENDING'),
@@ -183,6 +189,51 @@ class OwnerDashboardScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 14),
+          if (!hasPayoutAccount) ...[
+            Material(
+              color: const Color(0xFFFFFBF0),
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => context.push('/owner/earnings'),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: UsrexoColors.orange.withValues(alpha: 0.45)),
+                  ),
+                  child: const Row(
+                    children: [
+                      Icon(Icons.account_balance_wallet_outlined, size: 19, color: UsrexoColors.orangeDeep),
+                      SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Add your UPI or Bank Account',
+                              style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800, color: UsrexoColors.navy),
+                            ),
+                            SizedBox(height: 1),
+                            Text(
+                              'Link a payout account to receive rental earnings seamlessly.',
+                              style: TextStyle(fontSize: 11, color: Colors.black54, fontWeight: FontWeight.w500),
+                            ),
+                          ],
+                        ),
+                      ),
+                      Text(
+                        'Add',
+                        style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: UsrexoColors.orangeDeep),
+                      ),
+                      Icon(Icons.chevron_right_rounded, size: 18, color: UsrexoColors.orangeDeep),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           if (pendingReqCount > 0) ...[
             Material(
               color: UsrexoColors.orangeSoft,
