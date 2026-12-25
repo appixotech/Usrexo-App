@@ -17,6 +17,16 @@ class OwnerDashboardScreen extends ConsumerWidget {
     final bookingsAsync = ref.watch(ownerBookingsProvider);
     final earningsAsync = ref.watch(ownerEarningsProvider);
 
+    final isInitialLoading =
+        (listingsAsync.isLoading && !listingsAsync.hasValue) ||
+        (bookingsAsync.isLoading && !bookingsAsync.hasValue) ||
+        (earningsAsync.isLoading && !earningsAsync.hasValue);
+    final hasError = listingsAsync.hasError || bookingsAsync.hasError || earningsAsync.hasError;
+
+    if (isInitialLoading && !hasError) {
+      return const _OwnerDashboardSkeleton();
+    }
+
     final listings = listingsAsync.valueOrNull ?? [];
     final bookings = bookingsAsync.valueOrNull ?? [];
     final payouts = earningsAsync.valueOrNull ?? [];
@@ -25,8 +35,12 @@ class OwnerDashboardScreen extends ConsumerWidget {
     final ongoingCount = bookings
         .where((b) => ['CONFIRMED', 'ACTIVE', 'RETURN_PENDING'].contains((b as Map)['status']))
         .length;
+    // Live ledger math (avoids stale auth.user.totalEarnings cache)
+    final lifetimeEarnings = payouts
+        .where((p) => ['PAID', 'PENDING', 'PROCESSING'].contains((p as Map)['status']))
+        .fold<num>(0, (sum, p) => sum + ((p as Map)['netPayout'] as num? ?? 0));
     final pendingPayout = payouts
-        .where((p) => (p as Map)['status'] != 'PAID')
+        .where((p) => ['PENDING', 'PROCESSING'].contains((p as Map)['status']))
         .fold<num>(0, (sum, p) => sum + ((p as Map)['netPayout'] as num? ?? 0));
 
     // Prioritize PENDING requests first while preserving newest-first order
@@ -44,6 +58,38 @@ class OwnerDashboardScreen extends ConsumerWidget {
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
         children: [
+          if (hasError) ...[
+            InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () {
+                ref.invalidate(ownerListingsProvider);
+                ref.invalidate(ownerBookingsProvider);
+                ref.invalidate(ownerEarningsProvider);
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFFF1F2),
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(color: const Color(0xFFFECDD3)),
+                ),
+                child: const Row(
+                  children: [
+                    Icon(Icons.cloud_off_rounded, size: 17, color: Color(0xFFBE123C)),
+                    SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        'Some dashboard data could not load. Tap to retry.',
+                        style: TextStyle(fontSize: 11.5, color: Color(0xFFBE123C), fontWeight: FontWeight.w600),
+                      ),
+                    ),
+                    Icon(Icons.refresh_rounded, size: 17, color: Color(0xFFBE123C)),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           Container(
             padding: const EdgeInsets.all(18),
             decoration: BoxDecoration(
@@ -93,7 +139,7 @@ class OwnerDashboardScreen extends ConsumerWidget {
                             children: [
                               const Text('Lifetime Earnings', style: TextStyle(color: Colors.white70, fontSize: 11)),
                               const SizedBox(height: 4),
-                              Text(formatINR(mapVal(user, 'totalEarnings') as num?), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+                              Text(formatINR(lifetimeEarnings), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
                             ],
                           ),
                         ),
@@ -110,7 +156,7 @@ class OwnerDashboardScreen extends ConsumerWidget {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              const Text('Eligible Payout', style: TextStyle(color: Colors.white70, fontSize: 11)),
+                              const Text('Pending Payout', style: TextStyle(color: Colors.white70, fontSize: 11)),
                               const SizedBox(height: 4),
                               Text(formatINR(pendingPayout), style: const TextStyle(color: UsrexoColors.orange, fontSize: 18, fontWeight: FontWeight.w800)),
                             ],
@@ -137,6 +183,39 @@ class OwnerDashboardScreen extends ConsumerWidget {
             ),
           ),
           const SizedBox(height: 14),
+          if (pendingReqCount > 0) ...[
+            Material(
+              color: UsrexoColors.orangeSoft,
+              borderRadius: BorderRadius.circular(14),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(14),
+                onTap: () => ref.read(selectedTabProvider.notifier).state = 2,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: UsrexoColors.orange.withValues(alpha: 0.45)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(Icons.notifications_active_rounded, size: 18, color: UsrexoColors.orangeDeep),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          pendingReqCount == 1
+                              ? '1 rental request waiting for your response'
+                              : '$pendingReqCount rental requests waiting for your response',
+                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: UsrexoColors.navy),
+                        ),
+                      ),
+                      const Icon(Icons.chevron_right_rounded, size: 18, color: UsrexoColors.orangeDeep),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           Row(
             children: [
               _StatTile(
@@ -345,6 +424,47 @@ class _StatTile extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _OwnerDashboardSkeleton extends StatelessWidget {
+  const _OwnerDashboardSkeleton();
+
+  Widget _box({double? width, required double height, double radius = 16}) => Container(
+        width: width,
+        height: height,
+        decoration: BoxDecoration(
+          color: const Color(0xFFEDE8DF),
+          borderRadius: BorderRadius.circular(radius),
+        ),
+      );
+
+  @override
+  Widget build(BuildContext context) {
+    return ListView(
+      padding: const EdgeInsets.fromLTRB(16, 12, 16, 24),
+      children: [
+        _box(height: 176, radius: 22),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            Expanded(child: _box(height: 82)),
+            const SizedBox(width: 10),
+            Expanded(child: _box(height: 82)),
+            const SizedBox(width: 10),
+            Expanded(child: _box(height: 82)),
+          ],
+        ),
+        const SizedBox(height: 16),
+        _box(height: 48, radius: 14),
+        const SizedBox(height: 20),
+        _box(width: 170, height: 18, radius: 8),
+        const SizedBox(height: 10),
+        _box(height: 76),
+        const SizedBox(height: 10),
+        _box(height: 76),
+      ],
     );
   }
 }
