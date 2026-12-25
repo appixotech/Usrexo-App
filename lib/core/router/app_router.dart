@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../theme/usrexo_theme.dart';
 import '../../features/auth/presentation/auth_screens.dart';
 import '../../features/auth/providers/auth_provider.dart';
 import '../../features/bookings/presentation/booking_detail_screen.dart';
@@ -77,7 +78,15 @@ final appRouterProvider = Provider<GoRouter>((ref) {
       GoRoute(
         path: '/owner/earnings',
         builder: (_, __) => Scaffold(
-          appBar: AppBar(title: const Text('Earnings & Payouts')),
+          backgroundColor: UsrexoColors.ivory,
+          appBar: AppBar(
+            backgroundColor: UsrexoColors.white,
+            surfaceTintColor: Colors.transparent,
+            title: const Text(
+              'Earnings & Payouts',
+              style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: UsrexoColors.navy),
+            ),
+          ),
           body: const OwnerEarningsScreen(),
         ),
       ),
