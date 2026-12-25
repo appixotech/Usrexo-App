@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:intl/intl.dart';
+import '../../../core/network/api_client.dart';
 import '../../../core/services/data_sync.dart';
 import '../../../core/theme/usrexo_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
@@ -31,6 +32,7 @@ class BookingsListScreen extends ConsumerStatefulWidget {
 
 class _BookingsListScreenState extends ConsumerState<BookingsListScreen> {
   String _filter = 'all'; // all | pending | active | completed | closed
+  final Set<String> _busyIds = {};
 
   bool _matchesFilter(String status) {
     return switch (_filter) {
@@ -40,6 +42,63 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen> {
       'closed' => status == 'CANCELLED' || status == 'REJECTED',
       _ => true,
     };
+  }
+
+  String? _respondCountdown(dynamic raw) {
+    if (raw == null) return null;
+    final dt = DateTime.tryParse(raw.toString())?.toLocal();
+    if (dt == null) return null;
+    final diff = dt.difference(DateTime.now());
+    if (diff.isNegative) return 'Response overdue';
+    if (diff.inHours >= 1) return 'Respond in ${diff.inHours}h';
+    final mins = diff.inMinutes.clamp(1, 59);
+    return 'Respond in ${mins}m';
+  }
+
+  Future<void> _respond(Map<String, dynamic> b, String decision) async {
+    final id = b['id'].toString();
+    if (_busyIds.contains(id)) return;
+
+    if (decision == 'reject') {
+      final ok = await showDialog<bool>(
+        context: context,
+        builder: (ctx) => AlertDialog(
+          title: const Text('Reject request?'),
+          content: Text('Decline ${b['code']} from ${mapVal(b['renter'], 'name') ?? 'this renter'}? This cannot be undone.'),
+          actions: [
+            TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Cancel')),
+            ElevatedButton(
+              style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFFBE123C)),
+              onPressed: () => Navigator.pop(ctx, true),
+              child: const Text('Reject'),
+            ),
+          ],
+        ),
+      );
+      if (ok != true || !mounted) return;
+    }
+
+    setState(() => _busyIds.add(id));
+    try {
+      await ref.read(bookingsRepositoryProvider).ownerRespond(id, decision);
+      if (!mounted) return;
+      DataSync.refreshAfterBookingChange(ref, id);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            decision == 'accept'
+                ? 'Request accepted! The renter can now pay to confirm.'
+                : 'Request rejected.',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(extractApiError(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _busyIds.remove(id));
+    }
   }
 
   @override
@@ -59,7 +118,14 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen> {
         final pendingCount = items.where((b) => ['PENDING', 'ACCEPTED', 'PAYMENT_PENDING'].contains((b as Map)['status']?.toString())).length;
         final activeCount = items.where((b) => ['CONFIRMED', 'ACTIVE', 'RETURN_PENDING', 'DISPUTED'].contains((b as Map)['status']?.toString())).length;
         final completedCount = items.where((b) => (b as Map)['status']?.toString() == 'COMPLETED').length;
-        final filtered = items.where((b) => _matchesFilter((b as Map)['status']?.toString() ?? 'PENDING')).toList();
+        final closedCount = items.where((b) => ['CANCELLED', 'REJECTED'].contains((b as Map)['status']?.toString())).length;
+        final matched = items.where((b) => _matchesFilter((b as Map)['status']?.toString() ?? 'PENDING')).toList();
+        final filtered = asOwner
+            ? [
+                ...matched.where((b) => (b as Map)['status'] == 'PENDING'),
+                ...matched.where((b) => (b as Map)['status'] != 'PENDING'),
+              ]
+            : matched;
 
         return Column(
           children: [
@@ -96,7 +162,7 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen> {
                         const SizedBox(width: 8),
                         _BookingFilterChip(label: 'Completed ($completedCount)', selected: _filter == 'completed', onTap: () => setState(() => _filter = 'completed')),
                         const SizedBox(width: 8),
-                        _BookingFilterChip(label: 'Closed', selected: _filter == 'closed', onTap: () => setState(() => _filter = 'closed')),
+                        _BookingFilterChip(label: 'Closed ($closedCount)', selected: _filter == 'closed', onTap: () => setState(() => _filter = 'closed')),
                       ],
                     ),
                   ),
@@ -133,17 +199,25 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen> {
                         separatorBuilder: (_, __) => const SizedBox(height: 12),
                         itemBuilder: (_, i) {
                           final b = filtered[i] as Map<String, dynamic>;
+                          final id = b['id'].toString();
+                          final isBusy = _busyIds.contains(id);
                           final status = b['status']?.toString() ?? 'PENDING';
+                          final isOwnerPending = asOwner && status == 'PENDING';
+                          final respondHint = isOwnerPending ? _respondCountdown(b['respondBy']) : null;
                           final imgs = (mapVal(b['product'], 'images') as List?) ?? [];
                           final thumb = imgs.isNotEmpty ? (imgs.first as Map)['url']?.toString() : null;
                           final counterpart = asOwner ? b['renter'] : b['owner'];
                           final dateRange = _fmtDateRange(b['startDate'], b['endDate']);
 
                           return Material(
-                            color: UsrexoColors.white,
+                            color: isOwnerPending ? const Color(0xFFFFFBF5) : UsrexoColors.white,
                             shape: RoundedRectangleBorder(
                               borderRadius: BorderRadius.circular(20),
-                              side: const BorderSide(color: UsrexoColors.ivoryBorder),
+                              side: BorderSide(
+                                color: isOwnerPending
+                                    ? UsrexoColors.orange.withValues(alpha: 0.45)
+                                    : UsrexoColors.ivoryBorder,
+                              ),
                             ),
                             child: InkWell(
                               borderRadius: BorderRadius.circular(20),
@@ -267,30 +341,53 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen> {
                                       ],
                                     ),
 
-                                    // Quick Owner Accept / Reject
-                                    if (asOwner && status == 'PENDING') ...[
-                                      const SizedBox(height: 12),
+                                    // Quick Owner Accept / Reject (safe: confirmation on Reject, busy lock, error handling)
+                                    if (isOwnerPending) ...[
+                                      if (respondHint != null) ...[
+                                        const SizedBox(height: 10),
+                                        Row(
+                                          children: [
+                                            Icon(
+                                              Icons.schedule_rounded,
+                                              size: 13,
+                                              color: respondHint == 'Response overdue'
+                                                  ? const Color(0xFFBE123C)
+                                                  : UsrexoColors.orangeDeep,
+                                            ),
+                                            const SizedBox(width: 4),
+                                            Text(
+                                              respondHint,
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w700,
+                                                color: respondHint == 'Response overdue'
+                                                    ? const Color(0xFFBE123C)
+                                                    : UsrexoColors.orangeDeep,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ],
+                                      const SizedBox(height: 10),
                                       Row(
                                         children: [
                                           Expanded(
                                             child: OutlinedButton(
-                                              onPressed: () async {
-                                                await ref.read(bookingsRepositoryProvider).ownerRespond(b['id'].toString(), 'reject');
-                                                if (!context.mounted) return;
-                                                DataSync.refreshAfterBookingChange(ref, b['id'].toString());
-                                              },
+                                              onPressed: isBusy ? null : () => _respond(b, 'reject'),
                                               child: const Text('Reject'),
                                             ),
                                           ),
                                           const SizedBox(width: 10),
                                           Expanded(
                                             child: ElevatedButton(
-                                              onPressed: () async {
-                                                await ref.read(bookingsRepositoryProvider).ownerRespond(b['id'].toString(), 'accept');
-                                                if (!context.mounted) return;
-                                                DataSync.refreshAfterBookingChange(ref, b['id'].toString());
-                                              },
-                                              child: const Text('Accept'),
+                                              onPressed: isBusy ? null : () => _respond(b, 'accept'),
+                                              child: isBusy
+                                                  ? const SizedBox(
+                                                      width: 16,
+                                                      height: 16,
+                                                      child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white),
+                                                    )
+                                                  : const Text('Accept'),
                                             ),
                                           ),
                                         ],
