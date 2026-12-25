@@ -12,7 +12,8 @@ import '../data/home_repository.dart';
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
-  Future<void> _pickLocation(BuildContext context, WidgetRef ref, String current) async {
+  Future<void> _pickLocation(
+      BuildContext context, WidgetRef ref, String current) async {
     final picked = await showLocationPickerSheet(
       context,
       title: 'Choose rental location',
@@ -24,7 +25,9 @@ class HomeScreen extends ConsumerWidget {
     ref.read(activeLocationCoordsProvider.notifier).state = picked;
     final currentFilter = ref.read(searchFilterProvider);
     ref.read(searchFilterProvider.notifier).state = currentFilter.copyWith(
-      city: picked.isAllCities ? 'All' : (picked.city.isNotEmpty ? picked.city : picked.label),
+      city: picked.isAllCities
+          ? 'All'
+          : (picked.city.isNotEmpty ? picked.city : picked.label),
       lat: picked.lat,
       lng: picked.lng,
       clearCoords: !picked.hasCoords,
@@ -38,7 +41,9 @@ class HomeScreen extends ConsumerWidget {
     final current = ref.read(searchFilterProvider);
     ref.read(searchFilterProvider.notifier).state = current.copyWith(
       categoryId: categoryId,
-      city: loc.isAllCities ? 'All' : (loc.city.isNotEmpty ? loc.city : loc.label),
+      city: loc.isAllCities
+          ? 'All'
+          : (loc.city.isNotEmpty ? loc.city : loc.label),
       lat: loc.lat,
       lng: loc.lng,
       clearCoords: !loc.hasCoords,
@@ -75,23 +80,31 @@ class HomeScreen extends ConsumerWidget {
         final banners = (data['banners'] as List?) ?? [];
         final settings = (data['settings'] as Map?) ?? {};
 
-        final commissionPct = ((settings['commissionPercent'] as num?) ?? 10).toDouble();
+        final commissionPct =
+            ((settings['commissionPercent'] as num?) ?? 10).toDouble();
         final keepPct = (100 - commissionPct).clamp(0, 100);
-        final keepPctText = keepPct % 1 == 0 ? '${keepPct.toInt()}' : keepPct.toStringAsFixed(1);
+        final keepPctText = keepPct % 1 == 0
+            ? '${keepPct.toInt()}'
+            : keepPct.toStringAsFixed(1);
 
         final heroBanner = banners
             .cast<Map>()
-            .where((b) => b['active'] == true && (b['placement'] == null || b['placement'] == 'HOME_HERO'))
+            .where((b) =>
+                b['active'] == true &&
+                (b['placement'] == null || b['placement'] == 'HOME_HERO'))
             .firstOrNull;
-        final heroTitle = heroBanner?['title']?.toString().trim().isNotEmpty == true
-            ? heroBanner!['title'].toString()
-            : 'Rent instead of buying.';
-        final heroSubtitle = heroBanner?['subtitle']?.toString().trim().isNotEmpty == true
-            ? heroBanner!['subtitle'].toString()
-            : 'Verified cameras, laptops & tools from people near you.';
-        final heroCta = heroBanner?['ctaLabel']?.toString().trim().isNotEmpty == true
-            ? heroBanner!['ctaLabel'].toString()
-            : 'Explore gear';
+        final heroTitle =
+            heroBanner?['title']?.toString().trim().isNotEmpty == true
+                ? heroBanner!['title'].toString()
+                : 'Rent instead of buying.';
+        final heroSubtitle =
+            heroBanner?['subtitle']?.toString().trim().isNotEmpty == true
+                ? heroBanner!['subtitle'].toString()
+                : 'Verified cameras, laptops & tools from people near you.';
+        final heroCta =
+            heroBanner?['ctaLabel']?.toString().trim().isNotEmpty == true
+                ? heroBanner!['ctaLabel'].toString()
+                : 'Explore gear';
         final heroImageUrl = heroBanner?['imageUrl']?.toString().trim();
         final heroTargetCat = heroBanner?['targetCategory']?.toString();
 
@@ -109,10 +122,16 @@ class HomeScreen extends ConsumerWidget {
                   child: Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(Icons.location_on_rounded, size: 16, color: UsrexoColors.orange),
+                      const Icon(Icons.location_on_rounded,
+                          size: 16, color: UsrexoColors.orange),
                       const SizedBox(width: 4),
-                      Text(location, style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12.5, color: UsrexoColors.navy)),
-                      const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: Colors.black54),
+                      Text(location,
+                          style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 12.5,
+                              color: UsrexoColors.navy)),
+                      const Icon(Icons.keyboard_arrow_down_rounded,
+                          size: 16, color: Colors.black54),
                     ],
                   ),
                 ),
@@ -124,7 +143,8 @@ class HomeScreen extends ConsumerWidget {
                 onTap: () => _openSearch(ref),
                 borderRadius: BorderRadius.circular(14),
                 child: Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
                   decoration: BoxDecoration(
                     color: UsrexoColors.white,
                     borderRadius: BorderRadius.circular(14),
@@ -132,30 +152,42 @@ class HomeScreen extends ConsumerWidget {
                   ),
                   child: const Row(
                     children: [
-                      Icon(Icons.search_rounded, size: 18, color: Colors.black45),
+                      Icon(Icons.search_rounded,
+                          size: 18, color: Colors.black45),
                       SizedBox(width: 8),
                       Expanded(
-                        child: Text('Search cameras, laptops, drills, tents...', style: TextStyle(fontSize: 12, color: Colors.black45)),
+                        child: Text('Search cameras, laptops, drills, tents...',
+                            style:
+                                TextStyle(fontSize: 12, color: Colors.black45)),
                       ),
-                      Icon(Icons.tune_rounded, size: 18, color: UsrexoColors.orange),
+                      Icon(Icons.tune_rounded,
+                          size: 18, color: UsrexoColors.orange),
                     ],
                   ),
                 ),
               ),
 
-              if (settings['announcementActive'] == true && settings['announcementText'] != null) ...[
+              if (settings['announcementActive'] == true &&
+                  settings['announcementText'] != null) ...[
                 const SizedBox(height: 12),
                 Container(
-                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-                  decoration: BoxDecoration(color: UsrexoColors.navySoft, borderRadius: BorderRadius.circular(12)),
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                  decoration: BoxDecoration(
+                      color: UsrexoColors.navySoft,
+                      borderRadius: BorderRadius.circular(12)),
                   child: Row(
                     children: [
-                      const Icon(Icons.auto_awesome_rounded, size: 15, color: UsrexoColors.orange),
+                      const Icon(Icons.auto_awesome_rounded,
+                          size: 15, color: UsrexoColors.orange),
                       const SizedBox(width: 8),
                       Expanded(
                         child: Text(
                           settings['announcementText'].toString(),
-                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: UsrexoColors.navy),
+                          style: const TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: UsrexoColors.navy),
                         ),
                       ),
                     ],
@@ -171,9 +203,14 @@ class HomeScreen extends ConsumerWidget {
                 child: Stack(
                   children: [
                     Positioned.fill(
-                      child: (heroImageUrl != null && heroImageUrl.startsWith('http'))
-                          ? UsrexoImage(url: heroImageUrl, fit: BoxFit.cover, borderRadius: 0)
-                          : Image.asset('assets/images/banner-hero.jpg', fit: BoxFit.cover),
+                      child: (heroImageUrl != null &&
+                              heroImageUrl.startsWith('http'))
+                          ? UsrexoImage(
+                              url: heroImageUrl,
+                              fit: BoxFit.cover,
+                              borderRadius: 0)
+                          : Image.asset('assets/images/banner-hero.jpg',
+                              fit: BoxFit.cover),
                     ),
                     Container(
                       padding: const EdgeInsets.all(18),
@@ -192,34 +229,55 @@ class HomeScreen extends ConsumerWidget {
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
                           Container(
-                            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-                            decoration: BoxDecoration(color: UsrexoColors.orange, borderRadius: BorderRadius.circular(999)),
-                            child: const Text('RENT • SHARE • EARN', style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800)),
+                            padding: const EdgeInsets.symmetric(
+                                horizontal: 8, vertical: 3),
+                            decoration: BoxDecoration(
+                                color: UsrexoColors.orange,
+                                borderRadius: BorderRadius.circular(999)),
+                            child: const Text('RENT • SHARE • EARN',
+                                style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 9,
+                                    fontWeight: FontWeight.w800)),
                           ),
                           const SizedBox(height: 10),
-                          Text(heroTitle, style: const TextStyle(color: Colors.white, fontSize: 19, fontWeight: FontWeight.w800)),
+                          Text(heroTitle,
+                              style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 19,
+                                  fontWeight: FontWeight.w800)),
                           const SizedBox(height: 4),
-                          Text(heroSubtitle, style: const TextStyle(color: Colors.white70, fontSize: 12)),
+                          Text(heroSubtitle,
+                              style: const TextStyle(
+                                  color: Colors.white70, fontSize: 12)),
                           const SizedBox(height: 12),
                           ElevatedButton(
                             style: ElevatedButton.styleFrom(
                               backgroundColor: UsrexoColors.white,
                               foregroundColor: UsrexoColors.navy,
-                              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
+                              padding: const EdgeInsets.symmetric(
+                                  horizontal: 14, vertical: 8),
                             ),
                             onPressed: () {
                               String matchedCatId = 'all';
-                              if (heroTargetCat != null && heroTargetCat.isNotEmpty) {
-                                final match = categories.cast<Map>().where((c) =>
-                                    c['id']?.toString() == heroTargetCat ||
-                                    c['slug']?.toString().toLowerCase() == heroTargetCat.toLowerCase()).firstOrNull;
+                              if (heroTargetCat != null &&
+                                  heroTargetCat.isNotEmpty) {
+                                final match = categories
+                                    .cast<Map>()
+                                    .where((c) =>
+                                        c['id']?.toString() == heroTargetCat ||
+                                        c['slug']?.toString().toLowerCase() ==
+                                            heroTargetCat.toLowerCase())
+                                    .firstOrNull;
                                 if (match != null && match['active'] == true) {
                                   matchedCatId = match['id'].toString();
                                 }
                               }
                               _openSearch(ref, categoryId: matchedCatId);
                             },
-                            child: Text(heroCta, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+                            child: Text(heroCta,
+                                style: const TextStyle(
+                                    fontSize: 12, fontWeight: FontWeight.w700)),
                           ),
                         ],
                       ),
@@ -230,7 +288,11 @@ class HomeScreen extends ConsumerWidget {
 
               if (categories.isNotEmpty) ...[
                 const SizedBox(height: 18),
-                const Text('Browse Categories', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: UsrexoColors.navy)),
+                const Text('Browse Categories',
+                    style: TextStyle(
+                        fontWeight: FontWeight.w800,
+                        fontSize: 15,
+                        color: UsrexoColors.navy)),
                 const SizedBox(height: 10),
                 GridView.builder(
                   shrinkWrap: true,
@@ -259,17 +321,22 @@ class HomeScreen extends ConsumerWidget {
                       onTap: () {
                         if (!active) {
                           ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(cat['launchNote']?.toString() ?? 'Coming soon after verification rollout')),
+                            SnackBar(
+                                content: Text(cat['launchNote']?.toString() ??
+                                    'Coming soon after verification rollout')),
                           );
                           return;
                         }
-                        _openSearch(ref, categoryId: cat['id']?.toString() ?? 'all');
+                        _openSearch(ref,
+                            categoryId: cat['id']?.toString() ?? 'all');
                       },
                       borderRadius: BorderRadius.circular(16),
                       child: Container(
                         clipBehavior: Clip.antiAlias,
                         decoration: BoxDecoration(
-                          color: active ? UsrexoColors.white : const Color(0xFFF2EDE4),
+                          color: active
+                              ? UsrexoColors.white
+                              : const Color(0xFFF2EDE4),
                           borderRadius: BorderRadius.circular(16),
                           border: Border.all(color: UsrexoColors.ivoryBorder),
                         ),
@@ -288,7 +355,8 @@ class HomeScreen extends ConsumerWidget {
                                   end: Alignment.bottomCenter,
                                   colors: [
                                     Colors.transparent,
-                                    UsrexoColors.navyDeep.withValues(alpha: active ? 0.82 : 0.72),
+                                    UsrexoColors.navyDeep.withValues(
+                                        alpha: active ? 0.82 : 0.72),
                                   ],
                                 ),
                               ),
@@ -297,7 +365,8 @@ class HomeScreen extends ConsumerWidget {
                               padding: const EdgeInsets.all(10),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Align(
                                     alignment: Alignment.topRight,
@@ -305,15 +374,27 @@ class HomeScreen extends ConsumerWidget {
                                         ? const SizedBox.shrink()
                                         : Container(
                                             padding: const EdgeInsets.all(4),
-                                            decoration: const BoxDecoration(color: UsrexoColors.orange, shape: BoxShape.circle),
-                                            child: const Icon(Icons.lock_rounded, size: 12, color: Colors.white),
+                                            decoration: const BoxDecoration(
+                                                color: UsrexoColors.orange,
+                                                shape: BoxShape.circle),
+                                            child: const Icon(
+                                                Icons.lock_rounded,
+                                                size: 12,
+                                                color: Colors.white),
                                           ),
                                   ),
                                   Text(
-                                    cat['name'].toString().split('&').first.trim(),
+                                    cat['name']
+                                        .toString()
+                                        .split('&')
+                                        .first
+                                        .trim(),
                                     maxLines: 2,
                                     overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.white),
+                                    style: const TextStyle(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w800,
+                                        color: Colors.white),
                                   ),
                                 ],
                               ),
@@ -343,8 +424,11 @@ class HomeScreen extends ConsumerWidget {
                     itemBuilder: (_, i) {
                       final p = featured[i] as Map<String, dynamic>;
                       final imgs = (p['images'] as List?) ?? [];
-                      final thumb = imgs.isNotEmpty ? (imgs.first as Map)['url']?.toString() : null;
-                      final reviewCount = ((p['reviewCount'] as num?)?.toInt() ?? 0);
+                      final thumb = imgs.isNotEmpty
+                          ? (imgs.first as Map)['url']?.toString()
+                          : null;
+                      final reviewCount =
+                          ((p['reviewCount'] as num?)?.toInt() ?? 0);
                       final hasDeal = _hasWeeklyDeal(p);
 
                       return InkWell(
@@ -363,20 +447,29 @@ class HomeScreen extends ConsumerWidget {
                             children: [
                               Stack(
                                 children: [
-                                  UsrexoImage(url: thumb, height: 100, width: double.infinity, borderRadius: 12),
+                                  UsrexoImage(
+                                      url: thumb,
+                                      height: 100,
+                                      width: double.infinity,
+                                      borderRadius: 12),
                                   if (hasDeal)
                                     Positioned(
                                       top: 6,
                                       left: 6,
                                       child: Container(
-                                        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 6, vertical: 2),
                                         decoration: BoxDecoration(
                                           color: const Color(0xFF059669),
-                                          borderRadius: BorderRadius.circular(6),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
                                         ),
                                         child: const Text(
                                           'Weekly deal',
-                                          style: TextStyle(color: Colors.white, fontSize: 9, fontWeight: FontWeight.w800),
+                                          style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.w800),
                                         ),
                                       ),
                                     ),
@@ -387,36 +480,52 @@ class HomeScreen extends ConsumerWidget {
                                 p['name']?.toString() ?? '',
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 12, color: UsrexoColors.navy),
+                                style: const TextStyle(
+                                    fontWeight: FontWeight.w700,
+                                    fontSize: 12,
+                                    color: UsrexoColors.navy),
                               ),
                               const Spacer(),
                               Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                mainAxisAlignment:
+                                    MainAxisAlignment.spaceBetween,
                                 children: [
                                   Text(
                                     '${formatINR(p['dailyPrice'])}/day',
-                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: UsrexoColors.navy),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12.5,
+                                        color: UsrexoColors.navy),
                                   ),
                                   if (reviewCount > 0)
                                     Row(
                                       children: [
-                                        const Icon(Icons.star_rounded, size: 13.5, color: UsrexoColors.orange),
+                                        const Icon(Icons.star_rounded,
+                                            size: 13.5,
+                                            color: UsrexoColors.orange),
                                         Text(
-                                          ((p['rating'] as num?) ?? 0).toStringAsFixed(1),
-                                          style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 11),
+                                          ((p['rating'] as num?) ?? 0)
+                                              .toStringAsFixed(1),
+                                          style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                              fontSize: 11),
                                         ),
                                       ],
                                     )
                                   else
                                     Container(
-                                      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                      padding: const EdgeInsets.symmetric(
+                                          horizontal: 6, vertical: 2),
                                       decoration: BoxDecoration(
                                         color: UsrexoColors.navySoft,
                                         borderRadius: BorderRadius.circular(6),
                                       ),
                                       child: const Text(
                                         'New',
-                                        style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: UsrexoColors.navy),
+                                        style: TextStyle(
+                                            fontSize: 9.5,
+                                            fontWeight: FontWeight.w800,
+                                            color: UsrexoColors.navy),
                                       ),
                                     ),
                                 ],
@@ -436,7 +545,8 @@ class HomeScreen extends ConsumerWidget {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  gradient: const LinearGradient(colors: [UsrexoColors.orange, UsrexoColors.orangeDeep]),
+                  gradient: const LinearGradient(
+                      colors: [UsrexoColors.orange, UsrexoColors.orangeDeep]),
                   borderRadius: BorderRadius.circular(18),
                 ),
                 child: Row(
@@ -445,23 +555,33 @@ class HomeScreen extends ConsumerWidget {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          const Text('Earn from your unused gear', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
+                          const Text('Earn from your unused gear',
+                              style: TextStyle(
+                                  color: Colors.white,
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15)),
                           const SizedBox(height: 4),
-                          Text('Same account. Keep $keepPctText% of every rental.', style: const TextStyle(color: Colors.white70, fontSize: 11)),
+                          Text(
+                              'Same account. Keep $keepPctText% of every rental.',
+                              style: const TextStyle(
+                                  color: Colors.white70, fontSize: 11)),
                         ],
                       ),
                     ),
                     ElevatedButton(
                       style: ElevatedButton.styleFrom(
                         backgroundColor: UsrexoColors.navy,
-                        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                        padding: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 10),
                       ),
                       onPressed: () {
-                        ref.read(appModeProvider.notifier).state = AppMode.owner;
+                        ref.read(appModeProvider.notifier).state =
+                            AppMode.owner;
                         ref.read(selectedTabProvider.notifier).state = 0;
                         context.push('/owner/listings/new');
                       },
-                      child: const Text('List Item', style: TextStyle(fontSize: 11)),
+                      child: const Text('List Item',
+                          style: TextStyle(fontSize: 11)),
                     ),
                   ],
                 ),
@@ -477,9 +597,12 @@ class HomeScreen extends ConsumerWidget {
                 ...recent.take(5).map((item) {
                   final p = item as Map<String, dynamic>;
                   final imgs = (p['images'] as List?) ?? [];
-                  final thumb = imgs.isNotEmpty ? (imgs.first as Map)['url']?.toString() : null;
+                  final thumb = imgs.isNotEmpty
+                      ? (imgs.first as Map)['url']?.toString()
+                      : null;
                   final hasDeal = _hasWeeklyDeal(p);
-                  final reviewCount = ((p['reviewCount'] as num?)?.toInt() ?? 0);
+                  final reviewCount =
+                      ((p['reviewCount'] as num?)?.toInt() ?? 0);
 
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 10),
@@ -497,7 +620,11 @@ class HomeScreen extends ConsumerWidget {
                           ),
                           child: Row(
                             children: [
-                              UsrexoImage(url: thumb, width: 64, height: 64, borderRadius: 12),
+                              UsrexoImage(
+                                  url: thumb,
+                                  width: 64,
+                                  height: 64,
+                                  borderRadius: 12),
                               const SizedBox(width: 12),
                               Expanded(
                                 child: Column(
@@ -507,49 +634,68 @@ class HomeScreen extends ConsumerWidget {
                                       p['name']?.toString() ?? '',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: UsrexoColors.navy),
+                                      style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13,
+                                          color: UsrexoColors.navy),
                                     ),
                                     const SizedBox(height: 3),
                                     Text(
                                       '${p['location']} • Deposit ${formatINR(p['securityDeposit'])}',
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontSize: 11, color: Colors.black54),
+                                      style: const TextStyle(
+                                          fontSize: 11, color: Colors.black54),
                                     ),
                                     const SizedBox(height: 5),
                                     Row(
                                       children: [
                                         if (hasDeal) ...[
                                           Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 6, vertical: 2),
                                             decoration: BoxDecoration(
                                               color: const Color(0xFFECFDF5),
-                                              borderRadius: BorderRadius.circular(6),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
                                             ),
                                             child: const Text(
                                               'Weekly deal',
-                                              style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: Color(0xFF065F46)),
+                                              style: TextStyle(
+                                                  fontSize: 9.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: Color(0xFF065F46)),
                                             ),
                                           ),
                                           const SizedBox(width: 6),
                                         ],
                                         if (reviewCount > 0) ...[
-                                          const Icon(Icons.star_rounded, size: 12.5, color: UsrexoColors.orange),
+                                          const Icon(Icons.star_rounded,
+                                              size: 12.5,
+                                              color: UsrexoColors.orange),
                                           const SizedBox(width: 2),
                                           Text(
                                             '${((p['rating'] as num?) ?? 0).toStringAsFixed(1)} ($reviewCount)',
-                                            style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700, color: Colors.black87),
+                                            style: const TextStyle(
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w700,
+                                                color: Colors.black87),
                                           ),
                                         ] else
                                           Container(
-                                            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 6, vertical: 2),
                                             decoration: BoxDecoration(
                                               color: UsrexoColors.navySoft,
-                                              borderRadius: BorderRadius.circular(6),
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
                                             ),
                                             child: const Text(
                                               'New',
-                                              style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: UsrexoColors.navy),
+                                              style: TextStyle(
+                                                  fontSize: 9.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: UsrexoColors.navy),
                                             ),
                                           ),
                                       ],
@@ -563,10 +709,14 @@ class HomeScreen extends ConsumerWidget {
                                 children: [
                                   Text(
                                     '${formatINR(p['dailyPrice'])}/day',
-                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 12.5, color: UsrexoColors.navy),
+                                    style: const TextStyle(
+                                        fontWeight: FontWeight.w800,
+                                        fontSize: 12.5,
+                                        color: UsrexoColors.navy),
                                   ),
                                   const SizedBox(height: 6),
-                                  const Icon(Icons.chevron_right_rounded, size: 18, color: Colors.black38),
+                                  const Icon(Icons.chevron_right_rounded,
+                                      size: 18, color: Colors.black38),
                                 ],
                               ),
                             ],
@@ -595,7 +745,11 @@ class _SectionHeader extends StatelessWidget {
     return Row(
       children: [
         Expanded(
-          child: Text(title, style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: UsrexoColors.navy)),
+          child: Text(title,
+              style: const TextStyle(
+                  fontWeight: FontWeight.w800,
+                  fontSize: 15,
+                  color: UsrexoColors.navy)),
         ),
         TextButton.icon(
           style: TextButton.styleFrom(
@@ -606,7 +760,8 @@ class _SectionHeader extends StatelessWidget {
           ),
           onPressed: onSeeAll,
           iconAlignment: IconAlignment.end,
-          label: const Text('See all', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
+          label: const Text('See all',
+              style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700)),
           icon: const Icon(Icons.arrow_forward_rounded, size: 14),
         ),
       ],
@@ -617,7 +772,8 @@ class _SectionHeader extends StatelessWidget {
 class _HomeSkeleton extends StatelessWidget {
   const _HomeSkeleton();
 
-  Widget _box({double? width, required double height, double radius = 14}) => Container(
+  Widget _box({double? width, required double height, double radius = 14}) =>
+      Container(
         width: width,
         height: height,
         decoration: BoxDecoration(

@@ -1366,12 +1366,20 @@ final myReviewsProvider = FutureProvider<List<dynamic>>((ref) async {
   return List<dynamic>.from(res.data);
 });
 
-class MyReviewsScreen extends ConsumerWidget {
+class MyReviewsScreen extends ConsumerStatefulWidget {
   const MyReviewsScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<MyReviewsScreen> createState() => _MyReviewsScreenState();
+}
+
+class _MyReviewsScreenState extends ConsumerState<MyReviewsScreen> {
+  String _filter = 'all'; // all | received | given
+
+  @override
+  Widget build(BuildContext context) {
     final async = ref.watch(myReviewsProvider);
+    final myId = mapVal(ref.watch(authProvider).user, 'id')?.toString();
     final dateFmt = DateFormat('d MMM yyyy');
 
     return Scaffold(
@@ -1389,74 +1397,203 @@ class MyReviewsScreen extends ConsumerWidget {
           actionLabel: 'Retry',
           onAction: () => ref.invalidate(myReviewsProvider),
         ),
-        data: (items) => RefreshIndicator(
-          onRefresh: () => ref.refresh(myReviewsProvider.future),
-          child: items.isEmpty
-              ? ListView(
-                  children: const [
-                    SizedBox(height: 60),
-                    EmptyStateCard(
-                      icon: Icons.star_outline_rounded,
-                      title: 'No reviews yet',
-                      subtitle: 'Reviews from completed rentals will appear here.',
-                    ),
-                  ],
-                )
-              : ListView.builder(
+        data: (items) {
+          if (items.isEmpty) {
+            return RefreshIndicator(
+              onRefresh: () => ref.refresh(myReviewsProvider.future),
+              child: ListView(
+                children: const [
+                  SizedBox(height: 60),
+                  EmptyStateCard(
+                    icon: Icons.star_outline_rounded,
+                    title: 'No reviews yet',
+                    subtitle: 'Reviews from completed rentals will appear here.',
+                  ),
+                ],
+              ),
+            );
+          }
+
+          bool isGiven(Map r) => myId != null && r['reviewerId']?.toString() == myId;
+          final received = items.where((r) => !isGiven(r as Map)).toList();
+          final given = items.where((r) => isGiven(r as Map)).toList();
+          final avgReceived = received.isEmpty
+              ? 0.0
+              : received.fold<double>(0, (s, r) => s + ((r as Map)['rating'] as num? ?? 0).toDouble()) / received.length;
+
+          final filtered = switch (_filter) {
+            'received' => received,
+            'given' => given,
+            _ => items,
+          };
+
+          return RefreshIndicator(
+            onRefresh: () => ref.refresh(myReviewsProvider.future),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                // Summary Card
+                Container(
                   padding: const EdgeInsets.all(16),
-                  itemCount: items.length,
-                  itemBuilder: (_, i) {
-                    final r = items[i] as Map<String, dynamic>;
+                  decoration: BoxDecoration(
+                    color: UsrexoColors.navy,
+                    borderRadius: BorderRadius.circular(18),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+                        decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(14)),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            const Icon(Icons.star_rounded, color: UsrexoColors.orange, size: 22),
+                            const SizedBox(width: 5),
+                            Text(
+                              received.isEmpty ? 'New' : avgReceived.toStringAsFixed(1),
+                              style: const TextStyle(color: Colors.white, fontSize: 20, fontWeight: FontWeight.w800),
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            const Text(
+                              'Average Rating',
+                              style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 13.5),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              '${received.length} received • ${given.length} written by you',
+                              style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                // Filter Pills
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _PayFilterChip(label: 'All (${items.length})', selected: _filter == 'all', onTap: () => setState(() => _filter = 'all')),
+                      const SizedBox(width: 8),
+                      _PayFilterChip(label: 'Received (${received.length})', selected: _filter == 'received', onTap: () => setState(() => _filter = 'received')),
+                      const SizedBox(width: 8),
+                      _PayFilterChip(label: 'Given (${given.length})', selected: _filter == 'given', onTap: () => setState(() => _filter = 'given')),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                if (filtered.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 28),
+                    child: EmptyStateCard(
+                      icon: Icons.filter_list_off_rounded,
+                      title: 'No reviews in this tab',
+                      subtitle: 'Switch back to All to view every review.',
+                    ),
+                  )
+                else
+                  ...filtered.map((raw) {
+                    final r = raw as Map<String, dynamic>;
+                    final wroteIt = isGiven(r);
+                    final product = r['product'] as Map?;
+                    final productId = product?['id']?.toString();
+                    final prodImgs = (product?['images'] as List?) ?? [];
+                    final thumb = prodImgs.isNotEmpty ? (prodImgs.first as Map)['url']?.toString() : null;
                     final dt = DateTime.tryParse(r['createdAt']?.toString() ?? '')?.toLocal();
+                    final reviewerName = mapVal(r['reviewer'], 'name')?.toString() ?? 'Member';
+                    final targetName = mapVal(r['targetUser'], 'name')?.toString() ?? 'owner';
+                    final byline = wroteIt ? 'You reviewed $targetName' : 'By $reviewerName';
+
                     return Container(
                       margin: const EdgeInsets.only(bottom: 10),
-                      padding: const EdgeInsets.all(14),
                       decoration: BoxDecoration(
                         color: UsrexoColors.white,
                         borderRadius: BorderRadius.circular(16),
                         border: Border.all(color: UsrexoColors.ivoryBorder),
                       ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Row(
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(16),
+                        onTap: (productId != null && productId.isNotEmpty)
+                            ? () => context.push('/products/$productId')
+                            : null,
+                        child: Padding(
+                          padding: const EdgeInsets.all(14),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Expanded(
-                                child: Text(
-                                  mapVal(r['product'], 'name')?.toString() ?? 'Item',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: UsrexoColors.navy),
-                                ),
+                              Row(
+                                children: [
+                                  UsrexoImage(url: thumb, width: 42, height: 42, borderRadius: 10),
+                                  const SizedBox(width: 10),
+                                  Expanded(
+                                    child: Column(
+                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      children: [
+                                        Text(
+                                          product?['name']?.toString() ?? 'Item',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: UsrexoColors.navy),
+                                        ),
+                                        const SizedBox(height: 3),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1.5),
+                                          decoration: BoxDecoration(
+                                            color: wroteIt ? UsrexoColors.navySoft : const Color(0xFFECFDF5),
+                                            borderRadius: BorderRadius.circular(999),
+                                          ),
+                                          child: Text(
+                                            wroteIt ? 'GIVEN' : 'RECEIVED',
+                                            style: TextStyle(
+                                              fontSize: 8.5,
+                                              fontWeight: FontWeight.w800,
+                                              color: wroteIt ? UsrexoColors.navy : const Color(0xFF065F46),
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                  Container(
+                                    padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                                    decoration: BoxDecoration(color: UsrexoColors.orangeSoft, borderRadius: BorderRadius.circular(999)),
+                                    child: Text(
+                                      '★ ${r['rating']}.0',
+                                      style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11, color: UsrexoColors.orangeDeep),
+                                    ),
+                                  ),
+                                ],
                               ),
-                              Container(
-                                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
-                                decoration: BoxDecoration(color: UsrexoColors.orangeSoft, borderRadius: BorderRadius.circular(999)),
-                                child: Text(
-                                  '★ ${r['rating']}.0',
-                                  style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 11, color: UsrexoColors.orangeDeep),
-                                ),
+                              if ((r['comment']?.toString() ?? '').trim().isNotEmpty) ...[
+                                const SizedBox(height: 8),
+                                Text(r['comment'].toString(), style: const TextStyle(fontSize: 12.5, color: Colors.black87, height: 1.4)),
+                              ],
+                              const SizedBox(height: 6),
+                              Text(
+                                [byline, if (dt != null) dateFmt.format(dt)].join(' • '),
+                                style: const TextStyle(fontSize: 11, color: Colors.black45, fontWeight: FontWeight.w600),
                               ),
                             ],
                           ),
-                          if ((r['comment']?.toString() ?? '').trim().isNotEmpty) ...[
-                            const SizedBox(height: 6),
-                            Text(r['comment'].toString(), style: const TextStyle(fontSize: 12.5, color: Colors.black87, height: 1.4)),
-                          ],
-                          const SizedBox(height: 6),
-                          Text(
-                            [
-                              'By ${mapVal(r['reviewer'], 'name') ?? 'Member'}',
-                              if (dt != null) dateFmt.format(dt),
-                            ].join(' • '),
-                            style: const TextStyle(fontSize: 11, color: Colors.black45, fontWeight: FontWeight.w600),
-                          ),
-                        ],
+                        ),
                       ),
                     );
-                  },
-                ),
-        ),
+                  }),
+              ],
+            ),
+          );
+        },
       ),
     );
   }
