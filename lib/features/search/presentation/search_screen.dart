@@ -4,6 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../../core/theme/usrexo_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
+import '../../../core/widgets/location_picker_sheet.dart';
+import '../../auth/providers/auth_provider.dart';
+import '../../../core/services/location_service.dart';
 import '../../home/data/home_repository.dart';
 import '../providers/search_provider.dart';
 
@@ -38,7 +41,31 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
     _debounce?.cancel();
     _queryCtrl.clear();
     setState(() => _draftMaxPrice = null);
+    ref.read(activeLocationProvider.notifier).state = 'All cities';
+    ref.read(activeLocationCoordsProvider.notifier).state = SelectedLocation.allCities;
     ref.read(searchFilterProvider.notifier).state = const SearchFilter();
+  }
+
+  Future<void> _pickSearchLocation() async {
+    final currentLabel = ref.read(activeLocationProvider);
+    final picked = await showLocationPickerSheet(
+      context,
+      title: 'Search near location',
+      allowAllCities: true,
+      currentLabel: currentLabel,
+    );
+    if (picked == null || !mounted) return;
+    ref.read(activeLocationProvider.notifier).state = picked.label;
+    ref.read(activeLocationCoordsProvider.notifier).state = picked;
+    final current = ref.read(searchFilterProvider);
+    ref.read(searchFilterProvider.notifier).state = current.copyWith(
+      city: picked.isAllCities ? 'All' : (picked.city.isNotEmpty ? picked.city : picked.label),
+      lat: picked.lat,
+      lng: picked.lng,
+      clearCoords: !picked.hasCoords,
+      clearRadius: !picked.hasCoords,
+      sort: picked.hasCoords ? 'nearest' : 'popular',
+    );
   }
 
   @override
@@ -245,26 +272,46 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                 Row(
                   children: [
                     Expanded(
-                      child: DropdownButtonFormField<String>(
-                        initialValue: filter.city,
-                        decoration: const InputDecoration(labelText: 'City', contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
-                        items: const ['All', 'Noida', 'Bengaluru', 'New Delhi', 'Mumbai']
-                            .map((c) => DropdownMenuItem(value: c, child: Text(c, style: const TextStyle(fontSize: 12))))
-                            .toList(),
-                        onChanged: (v) {
-                          if (v != null) ref.read(searchFilterProvider.notifier).state = filter.copyWith(city: v);
-                        },
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(12),
+                        onTap: _pickSearchLocation,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+                          decoration: BoxDecoration(
+                            color: UsrexoColors.ivory,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: UsrexoColors.ivoryBorder),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.location_on_outlined, size: 15, color: UsrexoColors.orangeDeep),
+                              const SizedBox(width: 5),
+                              Expanded(
+                                child: Text(
+                                  ref.watch(activeLocationProvider),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: UsrexoColors.navy),
+                                ),
+                              ),
+                              const Icon(Icons.keyboard_arrow_down_rounded, size: 16, color: Colors.black45),
+                            ],
+                          ),
+                        ),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: DropdownButtonFormField<String>(
-                        initialValue: filter.sort,
+                        key: ValueKey('sort_${filter.sort}_${filter.hasCoords}'),
+                        initialValue: (!filter.hasCoords && filter.sort == 'nearest') ? 'popular' : filter.sort,
                         decoration: const InputDecoration(labelText: 'Sort by', contentPadding: EdgeInsets.symmetric(horizontal: 10, vertical: 8)),
-                        items: const [
-                          DropdownMenuItem(value: 'popular', child: Text('Popular', style: TextStyle(fontSize: 12))),
-                          DropdownMenuItem(value: 'price_low', child: Text('Price: Low → High', style: TextStyle(fontSize: 12))),
-                          DropdownMenuItem(value: 'price_high', child: Text('Price: High → Low', style: TextStyle(fontSize: 12))),
+                        items: [
+                          if (filter.hasCoords)
+                            const DropdownMenuItem(value: 'nearest', child: Text('Nearest first', style: TextStyle(fontSize: 12))),
+                          const DropdownMenuItem(value: 'popular', child: Text('Popular', style: TextStyle(fontSize: 12))),
+                          const DropdownMenuItem(value: 'price_low', child: Text('Price: Low → High', style: TextStyle(fontSize: 12))),
+                          const DropdownMenuItem(value: 'price_high', child: Text('Price: High → Low', style: TextStyle(fontSize: 12))),
                         ],
                         onChanged: (v) {
                           if (v != null) ref.read(searchFilterProvider.notifier).state = filter.copyWith(sort: v);
@@ -273,6 +320,33 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                     ),
                   ],
                 ),
+                if (filter.hasCoords) ...[
+                  const SizedBox(height: 10),
+                  SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        const Text('Radius:', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: Colors.black54)),
+                        const SizedBox(width: 8),
+                        for (final r in const <int?>[5, 10, 25, null]) ...[
+                          ChoiceChip(
+                            label: Text(r == null ? 'Any' : '$r km', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                            selected: filter.radiusKm == r,
+                            showCheckmark: false,
+                            selectedColor: UsrexoColors.navy,
+                            labelStyle: TextStyle(color: filter.radiusKm == r ? Colors.white : UsrexoColors.navy),
+                            onSelected: (_) {
+                              ref.read(searchFilterProvider.notifier).state = r == null
+                                  ? filter.copyWith(clearRadius: true)
+                                  : filter.copyWith(radiusKm: r);
+                            },
+                          ),
+                          const SizedBox(width: 6),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
               ],
             ],
           ),
@@ -467,7 +541,9 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                                                 const SizedBox(width: 2),
                                                                 Expanded(
                                                                   child: Text(
-                                                                    p['location']?.toString() ?? '',
+                                                                    p['distanceKm'] != null
+                                                                        ? '${p['location']} • ${p['distanceKm']} km away'
+                                                                        : (p['location']?.toString() ?? ''),
                                                                     maxLines: 1,
                                                                     overflow: TextOverflow.ellipsis,
                                                                     style: const TextStyle(fontSize: 11, color: Colors.black54),

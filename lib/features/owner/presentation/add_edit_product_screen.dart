@@ -6,6 +6,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/services/data_sync.dart';
 import '../../../core/theme/usrexo_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
+import '../../../core/widgets/location_picker_sheet.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../home/data/home_repository.dart';
 import '../data/owner_repository.dart';
@@ -38,6 +39,9 @@ class _AddEditProductScreenState extends ConsumerState<AddEditProductScreen> {
   bool _ownershipDeclared = true;
   bool _uploadingPhotos = false;
   bool _submitting = false;
+  String? _city;
+  double? _lat;
+  double? _lng;
   List<String> _imageUrls = [];
 
   bool get _isEdit => widget.existing != null;
@@ -61,6 +65,9 @@ class _AddEditProductScreenState extends ConsumerState<AddEditProductScreen> {
     _condition = mapVal(e, 'condition')?.toString() ?? 'LIKE_NEW';
     _pickupMethod = mapVal(e, 'pickupMethod')?.toString() ?? 'OWNER_PICKUP';
     _minRentalDays = ((mapVal(e, 'minRentalDays') as num?)?.toInt() ?? 1).clamp(1, 365);
+    _city = mapVal(e, 'city')?.toString();
+    _lat = (mapVal(e, 'lat') as num?)?.toDouble();
+    _lng = (mapVal(e, 'lng') as num?)?.toDouble();
     final existingImgs = (mapVal(e, 'images') as List?) ?? [];
     _imageUrls = existingImgs.map((x) => (x as Map)['url'].toString()).toList();
   }
@@ -134,6 +141,9 @@ class _AddEditProductScreenState extends ConsumerState<AddEditProductScreen> {
       'securityDeposit': int.parse(_depositCtrl.text.trim()),
       'minRentalDays': _minRentalDays,
       'location': _locationCtrl.text.trim(),
+      if (_city != null && _city!.trim().isNotEmpty) 'city': _city!.trim(),
+      if (_lat != null) 'lat': _lat,
+      if (_lng != null) 'lng': _lng,
       'condition': _condition,
       'pickupMethod': _pickupMethod,
       'instructions': _instructionsCtrl.text.trim(),
@@ -479,7 +489,85 @@ class _AddEditProductScreenState extends ConsumerState<AddEditProductScreen> {
               ],
             ),
             const SizedBox(height: 12),
-            TextFormField(controller: _locationCtrl, decoration: const InputDecoration(labelText: 'Location / Neighbourhood *')),
+            Builder(
+              builder: (_) {
+                final savedAddresses = (mapVal(ref.watch(authProvider).user, 'addresses') as List?) ?? [];
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: OutlinedButton.icon(
+                            style: OutlinedButton.styleFrom(
+                              foregroundColor: UsrexoColors.orangeDeep,
+                              side: BorderSide(color: UsrexoColors.orange.withValues(alpha: 0.5)),
+                              backgroundColor: UsrexoColors.orangeSoft,
+                              padding: const EdgeInsets.symmetric(vertical: 10),
+                            ),
+                            onPressed: () async {
+                              final picked = await showLocationPickerSheet(
+                                context,
+                                title: 'Select pickup area',
+                                allowAllCities: false,
+                              );
+                              if (picked == null || !mounted) return;
+                              setState(() {
+                                _locationCtrl.text = picked.label;
+                                _city = picked.city.isNotEmpty ? picked.city : picked.label;
+                                _lat = picked.lat;
+                                _lng = picked.lng;
+                              });
+                            },
+                            icon: const Icon(Icons.my_location_rounded, size: 16),
+                            label: Text(
+                              _lat != null ? 'Map pinned • Change' : 'Search Google Maps / GPS',
+                              style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    if (savedAddresses.isNotEmpty) ...[
+                      const SizedBox(height: 8),
+                      SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: savedAddresses.map((raw) {
+                            final addr = raw as Map;
+                            final label = addr['label']?.toString() ?? 'Saved';
+                            return Padding(
+                              padding: const EdgeInsets.only(right: 6),
+                              child: ActionChip(
+                                avatar: const Icon(Icons.bookmark_outline_rounded, size: 14, color: UsrexoColors.navy),
+                                label: Text('Use $label', style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700)),
+                                onPressed: () {
+                                  setState(() {
+                                    _locationCtrl.text = '${addr['line1']}, ${addr['city']}';
+                                    _city = addr['city']?.toString();
+                                    _lat = (addr['lat'] as num?)?.toDouble();
+                                    _lng = (addr['lng'] as num?)?.toDouble();
+                                  });
+                                },
+                              ),
+                            );
+                          }).toList(),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 8),
+                    TextFormField(
+                      controller: _locationCtrl,
+                      decoration: const InputDecoration(
+                        labelText: 'Location / Neighbourhood *',
+                        helperText: 'Only your area & approximate distance are shown publicly before booking.',
+                      ),
+                      validator: (v) => (v == null || v.trim().length < 2) ? 'Enter a pickup location' : null,
+                    ),
+                  ],
+                );
+              },
+            ),
             const SizedBox(height: 12),
             TextFormField(controller: _instructionsCtrl, maxLines: 2, decoration: const InputDecoration(labelText: 'Rental Instructions')),
             const SizedBox(height: 12),

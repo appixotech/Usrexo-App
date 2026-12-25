@@ -1,8 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import '../../../core/services/location_service.dart';
 import '../../../core/theme/usrexo_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
+import '../../../core/widgets/location_picker_sheet.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../search/providers/search_provider.dart';
 import '../data/home_repository.dart';
@@ -10,64 +12,37 @@ import '../data/home_repository.dart';
 class HomeScreen extends ConsumerWidget {
   const HomeScreen({super.key});
 
-  static const _locations = <(String label, String city)>[
-    ('All cities', 'All'),
-    ('Noida Sector 62', 'Noida'),
-    ('Noida Sector 18', 'Noida'),
-    ('Hauz Khas, New Delhi', 'New Delhi'),
-    ('Indiranagar, Bengaluru', 'Bengaluru'),
-    ('Bandra West, Mumbai', 'Mumbai'),
-  ];
-
-  String _cityForLocation(String location) {
-    for (final entry in _locations) {
-      if (entry.$1 == location) return entry.$2;
-    }
-    return 'All';
-  }
-
-  void _pickLocation(BuildContext context, WidgetRef ref, String current) {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: UsrexoColors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (ctx) => Padding(
-        padding: const EdgeInsets.all(20),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const Text('Choose rental location', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 15, color: UsrexoColors.navy)),
-            const SizedBox(height: 12),
-            ..._locations.map(
-              (entry) => ListTile(
-                leading: Icon(
-                  entry.$2 == 'All' ? Icons.public_rounded : Icons.location_on_rounded,
-                  color: UsrexoColors.orange,
-                ),
-                title: Text(entry.$1, style: const TextStyle(fontWeight: FontWeight.w600, fontSize: 13)),
-                trailing: entry.$1 == current ? const Icon(Icons.check_rounded, color: UsrexoColors.navy) : null,
-                onTap: () {
-                  ref.read(activeLocationProvider.notifier).state = entry.$1;
-                  ref.read(searchFilterProvider.notifier).state =
-                      ref.read(searchFilterProvider).copyWith(city: entry.$2);
-                  Navigator.pop(ctx);
-                },
-              ),
-            ),
-          ],
-        ),
-      ),
+  Future<void> _pickLocation(BuildContext context, WidgetRef ref, String current) async {
+    final picked = await showLocationPickerSheet(
+      context,
+      title: 'Choose rental location',
+      allowAllCities: true,
+      currentLabel: current,
+    );
+    if (picked == null) return;
+    ref.read(activeLocationProvider.notifier).state = picked.label;
+    ref.read(activeLocationCoordsProvider.notifier).state = picked;
+    final currentFilter = ref.read(searchFilterProvider);
+    ref.read(searchFilterProvider.notifier).state = currentFilter.copyWith(
+      city: picked.isAllCities ? 'All' : (picked.city.isNotEmpty ? picked.city : picked.label),
+      lat: picked.lat,
+      lng: picked.lng,
+      clearCoords: !picked.hasCoords,
+      clearRadius: !picked.hasCoords,
+      sort: picked.hasCoords ? 'nearest' : 'popular',
     );
   }
 
   void _openSearch(WidgetRef ref, {String categoryId = 'all', String? sort}) {
-    final location = ref.read(activeLocationProvider);
+    final loc = ref.read(activeLocationCoordsProvider);
     final current = ref.read(searchFilterProvider);
     ref.read(searchFilterProvider.notifier).state = current.copyWith(
       categoryId: categoryId,
-      city: _cityForLocation(location),
-      sort: sort ?? current.sort,
+      city: loc.isAllCities ? 'All' : (loc.city.isNotEmpty ? loc.city : loc.label),
+      lat: loc.lat,
+      lng: loc.lng,
+      clearCoords: !loc.hasCoords,
+      sort: sort ?? (loc.hasCoords ? 'nearest' : current.sort),
     );
     ref.read(appModeProvider.notifier).state = AppMode.renter;
     ref.read(selectedTabProvider.notifier).state = 1;
@@ -427,7 +402,7 @@ class HomeScreen extends ConsumerWidget {
                                       children: [
                                         const Icon(Icons.star_rounded, size: 13.5, color: UsrexoColors.orange),
                                         Text(
-                                          '${((p['rating'] as num?) ?? 0).toStringAsFixed(1)}',
+                                          ((p['rating'] as num?) ?? 0).toStringAsFixed(1),
                                           style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 11),
                                         ),
                                       ],

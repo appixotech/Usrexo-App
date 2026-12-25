@@ -7,6 +7,7 @@ import '../../../core/network/api_client.dart';
 import '../../../core/services/data_sync.dart';
 import '../../../core/theme/usrexo_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
+import '../../../core/widgets/location_picker_sheet.dart';
 import '../../auth/providers/auth_provider.dart';
 import '../../home/data/home_repository.dart';
 import '../../owner/data/owner_repository.dart';
@@ -397,6 +398,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
   late final TextEditingController _phoneCtrl;
   late final TextEditingController _locationCtrl;
   String? _avatarUrl;
+  bool _avatarChanged = false;
   bool _uploadingAvatar = false;
   bool _saving = false;
 
@@ -418,14 +420,63 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
     super.dispose();
   }
 
-  Future<void> _pickAvatar() async {
+  Future<void> _showAvatarSheet() async {
     if (_uploadingAvatar) return;
-    final file = await _picker.pickImage(source: ImageSource.gallery, imageQuality: 80);
-    if (file == null) return;
+    final hasPhoto = _avatarUrl != null && _avatarUrl!.startsWith('http');
+    final action = await showModalBottomSheet<String>(
+      context: context,
+      backgroundColor: UsrexoColors.white,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(22))),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              ListTile(
+                leading: const Icon(Icons.photo_camera_outlined, color: UsrexoColors.navy),
+                title: const Text('Take Photo', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                onTap: () => Navigator.pop(ctx, 'camera'),
+              ),
+              ListTile(
+                leading: const Icon(Icons.photo_library_outlined, color: UsrexoColors.navy),
+                title: const Text('Choose from Gallery', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5)),
+                onTap: () => Navigator.pop(ctx, 'gallery'),
+              ),
+              if (hasPhoto)
+                ListTile(
+                  leading: const Icon(Icons.delete_outline_rounded, color: Color(0xFFBE123C)),
+                  title: const Text('Remove Photo', style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: Color(0xFFBE123C))),
+                  onTap: () => Navigator.pop(ctx, 'remove'),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+    if (action == null || !mounted) return;
+    if (action == 'remove') {
+      setState(() {
+        _avatarUrl = null;
+        _avatarChanged = true;
+      });
+      return;
+    }
+
+    final file = await _picker.pickImage(
+      source: action == 'camera' ? ImageSource.camera : ImageSource.gallery,
+      imageQuality: 80,
+    );
+    if (file == null || !mounted) return;
     setState(() => _uploadingAvatar = true);
     try {
       final url = await ref.read(ownerRepositoryProvider).uploadImage(file, folder: 'avatars');
-      if (mounted) setState(() => _avatarUrl = url);
+      if (mounted) {
+        setState(() {
+          _avatarUrl = url;
+          _avatarChanged = true;
+        });
+      }
     } catch (e) {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(extractApiError(e))));
@@ -446,7 +497,7 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
         'name': _nameCtrl.text.trim(),
         if (phone.isNotEmpty) 'phone': phone,
         if (location.isNotEmpty) 'location': location,
-        if (_avatarUrl != null && _avatarUrl!.isNotEmpty) 'avatarUrl': _avatarUrl,
+        if (_avatarChanged) 'avatarUrl': _avatarUrl,
       });
       await ref.read(authProvider.notifier).refreshUser();
       if (!mounted) return;
@@ -480,25 +531,31 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
           padding: const EdgeInsets.all(16),
           children: [
             Center(
-              child: Stack(
-                children: [
-                  Container(
-                    width: 88,
-                    height: 88,
-                    decoration: const BoxDecoration(shape: BoxShape.circle, color: UsrexoColors.navy),
-                    clipBehavior: Clip.antiAlias,
-                    child: hasAvatar
-                        ? Image.network(_avatarUrl!, fit: BoxFit.cover)
-                        : Center(
-                            child: Text(initial, style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w800)),
-                          ),
-                  ),
-                  Positioned(
-                    right: 0,
-                    bottom: 0,
-                    child: InkWell(
-                      onTap: _uploadingAvatar ? null : _pickAvatar,
-                      borderRadius: BorderRadius.circular(999),
+              child: InkWell(
+                onTap: _uploadingAvatar ? null : _showAvatarSheet,
+                borderRadius: BorderRadius.circular(999),
+                child: Stack(
+                  children: [
+                    Container(
+                      width: 88,
+                      height: 88,
+                      decoration: const BoxDecoration(shape: BoxShape.circle, color: UsrexoColors.navy),
+                      clipBehavior: Clip.antiAlias,
+                      child: hasAvatar
+                          ? Image.network(
+                              _avatarUrl!,
+                              fit: BoxFit.cover,
+                              errorBuilder: (_, __, ___) => Center(
+                                child: Text(initial, style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w800)),
+                              ),
+                            )
+                          : Center(
+                              child: Text(initial, style: const TextStyle(color: Colors.white, fontSize: 32, fontWeight: FontWeight.w800)),
+                            ),
+                    ),
+                    Positioned(
+                      right: 0,
+                      bottom: 0,
                       child: Container(
                         padding: const EdgeInsets.all(7),
                         decoration: BoxDecoration(
@@ -511,8 +568,8 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                             : const Icon(Icons.camera_alt_rounded, size: 15, color: Colors.white),
                       ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
             const SizedBox(height: 20),
@@ -534,7 +591,11 @@ class _EditProfileScreenState extends ConsumerState<EditProfileScreen> {
                   TextFormField(
                     controller: _phoneCtrl,
                     keyboardType: TextInputType.phone,
-                    decoration: const InputDecoration(labelText: 'Mobile Number', hintText: '+91 98765 43210'),
+                    decoration: const InputDecoration(
+                      labelText: 'Mobile Number',
+                      hintText: '+91 98765 43210',
+                      helperText: 'Used for handover & return coordination',
+                    ),
                     validator: (v) {
                       final trimmed = v?.trim() ?? '';
                       if (trimmed.isEmpty) return null;
@@ -585,10 +646,32 @@ class _SavedAddressesScreenState extends ConsumerState<SavedAddressesScreen> {
   final _line1Ctrl = TextEditingController();
   final _cityCtrl = TextEditingController();
   final _pinCtrl = TextEditingController();
+  double? _lat;
+  double? _lng;
   bool _saving = false;
   final Set<String> _deletingIds = {};
 
   static const _labelPresets = ['Home', 'Work', 'Other'];
+
+  Future<void> _pickAddressFromMap() async {
+    final picked = await showLocationPickerSheet(
+      context,
+      title: 'Search address or use GPS',
+      allowAllCities: false,
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      if (_line1Ctrl.text.trim().isEmpty) {
+        _line1Ctrl.text = picked.formattedAddress.isNotEmpty
+            ? picked.formattedAddress.replaceFirst(RegExp(r',?\s*India$', caseSensitive: false), '')
+            : picked.label;
+      }
+      if (picked.city.isNotEmpty) _cityCtrl.text = picked.city;
+      if (picked.pincode.isNotEmpty) _pinCtrl.text = picked.pincode;
+      _lat = picked.lat;
+      _lng = picked.lng;
+    });
+  }
 
   @override
   void dispose() {
@@ -609,12 +692,16 @@ class _SavedAddressesScreenState extends ConsumerState<SavedAddressesScreen> {
         'line1': _line1Ctrl.text.trim(),
         'city': _cityCtrl.text.trim(),
         'pincode': _pinCtrl.text.trim(),
+        if (_lat != null) 'lat': _lat,
+        if (_lng != null) 'lng': _lng,
       });
       await ref.read(authProvider.notifier).refreshUser();
       if (!mounted) return;
       _line1Ctrl.clear();
       _cityCtrl.clear();
       _pinCtrl.clear();
+      _lat = null;
+      _lng = null;
       messenger.showSnackBar(const SnackBar(content: Text('Address saved!')));
     } catch (e) {
       if (mounted) {
@@ -739,6 +826,21 @@ class _SavedAddressesScreenState extends ConsumerState<SavedAddressesScreen> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     const Text('Add New Address', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: UsrexoColors.navy)),
+                    const SizedBox(height: 10),
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
+                        foregroundColor: UsrexoColors.orangeDeep,
+                        side: BorderSide(color: UsrexoColors.orange.withValues(alpha: 0.5)),
+                        backgroundColor: UsrexoColors.orangeSoft,
+                        padding: const EdgeInsets.symmetric(vertical: 11),
+                      ),
+                      onPressed: _saving ? null : _pickAddressFromMap,
+                      icon: const Icon(Icons.my_location_rounded, size: 17),
+                      label: Text(
+                        _lat != null ? 'Location pinned • Tap to change' : 'Search via Google Maps / Use GPS',
+                        style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
+                      ),
+                    ),
                     const SizedBox(height: 10),
                     Wrap(
                       spacing: 8,
