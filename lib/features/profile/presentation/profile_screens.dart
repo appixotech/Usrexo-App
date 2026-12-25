@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import 'package:image_picker/image_picker.dart';
@@ -1191,6 +1192,11 @@ class _PayFilterChip extends StatelessWidget {
 
 // ---- HELP & SUPPORT ----
 
+final myReportsProvider = FutureProvider<List<dynamic>>((ref) async {
+  final res = await ref.watch(dioProvider).get('/reports/me');
+  return List<dynamic>.from(res.data);
+});
+
 class HelpSupportScreen extends ConsumerStatefulWidget {
   const HelpSupportScreen({super.key});
 
@@ -1203,10 +1209,37 @@ class _HelpSupportScreenState extends ConsumerState<HelpSupportScreen> {
   String _subject = 'Payment / Deposit Refund Query';
   bool _submitting = false;
 
+  static const _faqs = <(String q, String a)>[
+    (
+      'When is my security deposit refunded?',
+      'Deposits are held separately and released after the owner confirms the 4-digit Return OTP and item condition.',
+    ),
+    (
+      'Why does my payout show Pending for 24h?',
+      'Completed rental payouts stay in a 24-hour cooling window to protect both renters and owners before settlement.',
+    ),
+    (
+      'How do Handover & Return OTPs work?',
+      'Share your Handover OTP when picking up the item, and the owner verifies the Return OTP when you hand it back.',
+    ),
+    (
+      'How do cancellations work?',
+      'Free cancellation is available before the rental start window shown in Policies & Terms. Refunds depend on booking status.',
+    ),
+  ];
+
   @override
   void dispose() {
     _descCtrl.dispose();
     super.dispose();
+  }
+
+  Future<void> _copyText(String label, String value) async {
+    await Clipboard.setData(ClipboardData(text: value));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('$label copied: $value')),
+    );
   }
 
   Future<void> _submitTicket() async {
@@ -1230,6 +1263,7 @@ class _HelpSupportScreenState extends ConsumerState<HelpSupportScreen> {
       });
       if (!mounted) return;
       _descCtrl.clear();
+      ref.invalidate(myReportsProvider);
       messenger.showSnackBar(const SnackBar(content: Text('Support ticket submitted to Usrexo Admin.')));
     } catch (e) {
       if (mounted) {
@@ -1245,7 +1279,8 @@ class _HelpSupportScreenState extends ConsumerState<HelpSupportScreen> {
     final settings = (mapVal(ref.watch(homeDataProvider).valueOrNull, 'settings') as Map?) ?? {};
     final email = settings['supportEmail']?.toString().trim() ?? '';
     final phone = settings['supportPhone']?.toString().trim() ?? '';
-    final contactLine = [if (email.isNotEmpty) email, if (phone.isNotEmpty) phone].join(' • ');
+    final reportsAsync = ref.watch(myReportsProvider);
+    final dateFmt = DateFormat('d MMM yyyy');
 
     return Scaffold(
       backgroundColor: UsrexoColors.ivory,
@@ -1254,62 +1289,250 @@ class _HelpSupportScreenState extends ConsumerState<HelpSupportScreen> {
         surfaceTintColor: Colors.transparent,
         title: const Text('Help & Support', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: UsrexoColors.navy)),
       ),
-      body: ListView(
-        padding: const EdgeInsets.all(16),
-        children: [
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(color: UsrexoColors.navy, borderRadius: BorderRadius.circular(18)),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                const Text('Usrexo Care Desk', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
-                const SizedBox(height: 4),
-                Text(
-                  contactLine.isNotEmpty ? contactLine : 'Submit a ticket below and our team will respond shortly.',
-                  style: const TextStyle(color: Colors.white70, fontSize: 12),
-                ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 16),
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: UsrexoColors.white,
-              borderRadius: BorderRadius.circular(18),
-              border: Border.all(color: UsrexoColors.ivoryBorder),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                DropdownButtonFormField<String>(
-                  initialValue: _subject,
-                  decoration: const InputDecoration(labelText: 'Topic'),
-                  items: const [
-                    DropdownMenuItem(value: 'Payment / Deposit Refund Query', child: Text('Payment / Deposit Refund Query')),
-                    DropdownMenuItem(value: 'Handover or Return OTP issue', child: Text('Handover or Return OTP issue')),
-                    DropdownMenuItem(value: 'Report a suspicious user', child: Text('Report a suspicious user')),
-                    DropdownMenuItem(value: 'Account or listing help', child: Text('Account or listing help')),
+      body: RefreshIndicator(
+        onRefresh: () => ref.refresh(myReportsProvider.future),
+        child: ListView(
+          padding: const EdgeInsets.all(16),
+          children: [
+            // Contact card with tap-to-copy email & phone
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(color: UsrexoColors.navy, borderRadius: BorderRadius.circular(18)),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Usrexo Care Desk', style: TextStyle(color: Colors.white, fontWeight: FontWeight.w800, fontSize: 15)),
+                  const SizedBox(height: 4),
+                  Text(
+                    (email.isEmpty && phone.isEmpty)
+                        ? 'Submit a ticket below and our team will respond shortly.'
+                        : 'Tap below to copy contact details, or submit a ticket directly.',
+                    style: const TextStyle(color: Colors.white70, fontSize: 11.5),
+                  ),
+                  if (email.isNotEmpty || phone.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        if (email.isNotEmpty)
+                          InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: () => _copyText('Email', email),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              decoration: BoxDecoration(color: Colors.white12, borderRadius: BorderRadius.circular(999)),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.email_outlined, size: 14, color: UsrexoColors.orange),
+                                  const SizedBox(width: 6),
+                                  Text(email, style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                                  const SizedBox(width: 5),
+                                  const Icon(Icons.copy_rounded, size: 12, color: Colors.white60),
+                                ],
+                              ),
+                            ),
+                          ),
+                        if (phone.isNotEmpty)
+                          InkWell(
+                            borderRadius: BorderRadius.circular(999),
+                            onTap: () => _copyText('Phone', phone),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                              decoration: BoxDecoration(color: Colors.white12, borderRadius: BorderRadius.circular(999)),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(Icons.phone_outlined, size: 14, color: UsrexoColors.orange),
+                                  const SizedBox(width: 6),
+                                  Text(phone, style: const TextStyle(color: Colors.white, fontSize: 11.5, fontWeight: FontWeight.w700)),
+                                  const SizedBox(width: 5),
+                                  const Icon(Icons.copy_rounded, size: 12, color: Colors.white60),
+                                ],
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ],
-                  onChanged: (v) => setState(() => _subject = v ?? _subject),
-                ),
-                const SizedBox(height: 12),
-                TextField(
-                  controller: _descCtrl,
-                  maxLines: 4,
-                  decoration: const InputDecoration(hintText: 'Share booking code or details...'),
-                ),
-                const SizedBox(height: 14),
-                ElevatedButton(
-                  style: ElevatedButton.styleFrom(backgroundColor: UsrexoColors.orange, padding: const EdgeInsets.symmetric(vertical: 14)),
-                  onPressed: _submitting ? null : _submitTicket,
-                  child: Text(_submitting ? 'Submitting...' : 'Submit Support Ticket', style: const TextStyle(fontWeight: FontWeight.w800)),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        ],
+
+            const SizedBox(height: 16),
+            const _SectionLabel('QUICK FAQS'),
+            Container(
+              decoration: BoxDecoration(
+                color: UsrexoColors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: UsrexoColors.ivoryBorder),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Column(
+                children: [
+                  for (int i = 0; i < _faqs.length; i++) ...[
+                    if (i > 0) const Divider(height: 1, color: UsrexoColors.ivoryBorder),
+                    Theme(
+                      data: Theme.of(context).copyWith(dividerColor: Colors.transparent),
+                      child: ExpansionTile(
+                        tilePadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 0),
+                        childrenPadding: const EdgeInsets.fromLTRB(14, 0, 14, 12),
+                        title: Text(
+                          _faqs[i].$1,
+                          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: UsrexoColors.navy),
+                        ),
+                        children: [
+                          Align(
+                            alignment: Alignment.centerLeft,
+                            child: Text(
+                              _faqs[i].$2,
+                              style: const TextStyle(fontSize: 12, color: Colors.black54, height: 1.4),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 16),
+            const _SectionLabel('SUBMIT A TICKET'),
+            Container(
+              padding: const EdgeInsets.all(16),
+              decoration: BoxDecoration(
+                color: UsrexoColors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: UsrexoColors.ivoryBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  DropdownButtonFormField<String>(
+                    initialValue: _subject,
+                    decoration: const InputDecoration(labelText: 'Topic'),
+                    items: const [
+                      DropdownMenuItem(value: 'Payment / Deposit Refund Query', child: Text('Payment / Deposit Refund Query')),
+                      DropdownMenuItem(value: 'Handover or Return OTP issue', child: Text('Handover or Return OTP issue')),
+                      DropdownMenuItem(value: 'Report a suspicious user', child: Text('Report a suspicious user')),
+                      DropdownMenuItem(value: 'Account or listing help', child: Text('Account or listing help')),
+                    ],
+                    onChanged: (v) => setState(() => _subject = v ?? _subject),
+                  ),
+                  const SizedBox(height: 12),
+                  TextField(
+                    controller: _descCtrl,
+                    maxLines: 4,
+                    decoration: const InputDecoration(hintText: 'Share booking code or details...'),
+                  ),
+                  const SizedBox(height: 14),
+                  ElevatedButton(
+                    style: ElevatedButton.styleFrom(backgroundColor: UsrexoColors.orange, padding: const EdgeInsets.symmetric(vertical: 14)),
+                    onPressed: _submitting ? null : _submitTicket,
+                    child: Text(_submitting ? 'Submitting...' : 'Submit Support Ticket', style: const TextStyle(fontWeight: FontWeight.w800)),
+                  ),
+                ],
+              ),
+            ),
+
+            const SizedBox(height: 18),
+            const _SectionLabel('MY TICKETS'),
+            reportsAsync.when(
+              loading: () => const Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: Center(child: CircularProgressIndicator(strokeWidth: 2, color: UsrexoColors.navy)),
+              ),
+              error: (_, __) => EmptyStateCard(
+                icon: Icons.cloud_off_rounded,
+                title: 'Could not load tickets',
+                actionLabel: 'Retry',
+                onAction: () => ref.invalidate(myReportsProvider),
+              ),
+              data: (tickets) {
+                if (tickets.isEmpty) {
+                  return Container(
+                    padding: const EdgeInsets.all(16),
+                    decoration: BoxDecoration(
+                      color: UsrexoColors.white,
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: UsrexoColors.ivoryBorder),
+                    ),
+                    child: const Text(
+                      'No support tickets submitted yet.',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 12, color: Colors.black45, fontWeight: FontWeight.w600),
+                    ),
+                  );
+                }
+
+                return Column(
+                  children: tickets.map((raw) {
+                    final t = raw as Map<String, dynamic>;
+                    final dt = DateTime.tryParse(t['createdAt']?.toString() ?? '')?.toLocal();
+                    final note = t['resolutionNote']?.toString().trim() ?? '';
+
+                    return Container(
+                      margin: const EdgeInsets.only(bottom: 10),
+                      padding: const EdgeInsets.all(14),
+                      decoration: BoxDecoration(
+                        color: UsrexoColors.white,
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(color: UsrexoColors.ivoryBorder),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              Text(
+                                t['code']?.toString() ?? 'TICKET',
+                                style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: Colors.black54),
+                              ),
+                              if (dt != null) ...[
+                                const Text(' • ', style: TextStyle(fontSize: 11, color: Colors.black38)),
+                                Text(dateFmt.format(dt), style: const TextStyle(fontSize: 11, color: Colors.black45)),
+                              ],
+                              const Spacer(),
+                              StatusBadge(status: t['status']?.toString() ?? 'OPEN'),
+                            ],
+                          ),
+                          const SizedBox(height: 6),
+                          Text(
+                            t['reason']?.toString() ?? t['targetLabel']?.toString() ?? 'Support Ticket',
+                            style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13, color: UsrexoColors.navy),
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            t['description']?.toString() ?? '',
+                            style: const TextStyle(fontSize: 12, color: Colors.black54, height: 1.35),
+                          ),
+                          if (note.isNotEmpty) ...[
+                            const SizedBox(height: 8),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(9),
+                              decoration: BoxDecoration(
+                                color: const Color(0xFFECFDF5),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Text(
+                                'Admin reply: $note',
+                                style: const TextStyle(fontSize: 11.5, color: Color(0xFF065F46), fontWeight: FontWeight.w600),
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    );
+                  }).toList(),
+                );
+              },
+            ),
+            const SizedBox(height: 16),
+          ],
+        ),
       ),
     );
   }
