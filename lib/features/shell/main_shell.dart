@@ -133,6 +133,10 @@ class _MainShellState extends ConsumerState<MainShell> {
     final safeIndex = tab.clamp(0, 4);
     final canExitApp = !isOwner && safeIndex == 0;
 
+    final unreadNotifications = (ref.watch(notificationsProvider).valueOrNull ?? [])
+        .where((n) => (n as Map)['read'] != true)
+        .length;
+
     return PopScope(
       canPop: canExitApp,
       onPopInvokedWithResult: (didPop, _) {
@@ -151,11 +155,24 @@ class _MainShellState extends ConsumerState<MainShell> {
           title: Image.asset('assets/images/usrexo-logo.png', height: 25),
           actions: [
             IconButton(
+              tooltip: 'Notifications',
               onPressed: () {
                 ref.invalidate(notificationsProvider);
                 context.push('/notifications');
               },
-              icon: const Icon(Icons.notifications_none_rounded),
+              icon: Badge(
+                isLabelVisible: unreadNotifications > 0,
+                backgroundColor: UsrexoColors.orange,
+                label: Text(
+                  unreadNotifications > 99 ? '99+' : '$unreadNotifications',
+                  style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800),
+                ),
+                child: Icon(
+                  unreadNotifications > 0
+                      ? Icons.notifications_rounded
+                      : Icons.notifications_none_rounded,
+                ),
+              ),
             ),
             Padding(
               padding: const EdgeInsets.only(right: 12),

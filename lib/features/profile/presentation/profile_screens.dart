@@ -248,8 +248,6 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
               _MenuTile(icon: Icons.person_outline_rounded, title: 'Edit Profile', subtitle: 'Name, phone number & photo', onTap: () => context.push('/profile/edit')),
               const Divider(height: 1, color: UsrexoColors.ivoryBorder),
               _MenuTile(icon: Icons.location_on_outlined, title: 'Saved Addresses', subtitle: 'Manage pickup & delivery locations', onTap: () => context.push('/profile/addresses')),
-              const Divider(height: 1, color: UsrexoColors.ivoryBorder),
-              _MenuTile(icon: Icons.notifications_none_rounded, title: 'Notifications', onTap: () => context.push('/notifications')),
             ],
           ),
 
@@ -267,7 +265,7 @@ class _ProfileScreenState extends ConsumerState<ProfileScreen> {
                 ),
                 const Divider(height: 1, color: UsrexoColors.ivoryBorder),
               ],
-              _MenuTile(icon: Icons.credit_card_rounded, title: 'Payment History', subtitle: 'Transactions & refundable deposits', onTap: () => context.push('/profile/payments')),
+              _MenuTile(icon: Icons.credit_card_rounded, title: 'Payment History', subtitle: 'Your rental payments & deposits', onTap: () => context.push('/profile/payments')),
               const Divider(height: 1, color: UsrexoColors.ivoryBorder),
               _MenuTile(icon: Icons.star_outline_rounded, title: 'My Reviews', onTap: () => context.push('/profile/reviews')),
             ],
@@ -913,11 +911,40 @@ final myPaymentsProvider = FutureProvider<List<dynamic>>((ref) async {
   return List<dynamic>.from(res.data);
 });
 
-class PaymentHistoryScreen extends ConsumerWidget {
+class PaymentHistoryScreen extends ConsumerStatefulWidget {
   const PaymentHistoryScreen({super.key});
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
+  ConsumerState<PaymentHistoryScreen> createState() => _PaymentHistoryScreenState();
+}
+
+class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
+  String _filter = 'all'; // all | held | refunded
+
+  bool _matchesFilter(String depositStatus) {
+    return switch (_filter) {
+      'held' => depositStatus == 'HELD',
+      'refunded' => depositStatus == 'REFUNDED',
+      _ => true,
+    };
+  }
+
+  Widget _depositPill(String status) {
+    final (bg, fg, label) = switch (status) {
+      'REFUNDED' => (const Color(0xFFECFDF5), const Color(0xFF065F46), 'Deposit Refunded'),
+      'DEDUCTED' || 'FORFEITED' => (const Color(0xFFFFF1F2), const Color(0xFFBE123C), 'Deposit Adjusted'),
+      'RELEASED' => (const Color(0xFFECFDF5), const Color(0xFF065F46), 'Deposit Released'),
+      _ => (const Color(0xFFFFFBEB), const Color(0xFF92400E), 'Deposit Held'),
+    };
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(999)),
+      child: Text(label, style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: fg)),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
     final async = ref.watch(myPaymentsProvider);
     final dateFmt = DateFormat('d MMM yyyy');
 
@@ -936,27 +963,84 @@ class PaymentHistoryScreen extends ConsumerWidget {
           actionLabel: 'Retry',
           onAction: () => ref.invalidate(myPaymentsProvider),
         ),
-        data: (items) => RefreshIndicator(
-          onRefresh: () => ref.refresh(myPaymentsProvider.future),
-          child: items.isEmpty
-              ? ListView(
-                  children: const [
-                    SizedBox(height: 60),
-                    EmptyStateCard(
-                      icon: Icons.credit_card_off_rounded,
-                      title: 'No transactions yet',
-                      subtitle: 'Completed booking payments and deposit statuses will appear here.',
-                    ),
+        data: (items) {
+          if (items.isEmpty) {
+            return RefreshIndicator(
+              onRefresh: () => ref.refresh(myPaymentsProvider.future),
+              child: ListView(
+                children: const [
+                  SizedBox(height: 60),
+                  EmptyStateCard(
+                    icon: Icons.credit_card_off_rounded,
+                    title: 'No payments yet',
+                    subtitle: 'Payments you make for rentals and refundable deposits will appear here.',
+                  ),
+                ],
+              ),
+            );
+          }
+
+          final totalSpent = items.fold<num>(0, (s, p) => s + ((p as Map)['totalAmount'] as num? ?? 0));
+          final heldDeposit = items
+              .where((p) => (p as Map)['depositStatus'] == 'HELD')
+              .fold<num>(0, (s, p) => s + ((p as Map)['depositAmount'] as num? ?? 0));
+          final refundedDeposit = items
+              .where((p) => ['REFUNDED', 'RELEASED'].contains((p as Map)['depositStatus']))
+              .fold<num>(0, (s, p) => s + ((p as Map)['depositAmount'] as num? ?? 0));
+          final heldCount = items.where((p) => (p as Map)['depositStatus'] == 'HELD').length;
+          final refundedCount = items.where((p) => ['REFUNDED', 'RELEASED'].contains((p as Map)['depositStatus'])).length;
+          final filtered = items
+              .where((p) => _matchesFilter((p as Map)['depositStatus']?.toString() ?? 'HELD'))
+              .toList();
+
+          return RefreshIndicator(
+            onRefresh: () => ref.refresh(myPaymentsProvider.future),
+            child: ListView(
+              padding: const EdgeInsets.all(16),
+              children: [
+                // Summary Strip
+                Row(
+                  children: [
+                    _PaymentStatBox(label: 'Total Paid', value: formatINR(totalSpent), color: UsrexoColors.navy),
+                    const SizedBox(width: 8),
+                    _PaymentStatBox(label: 'Deposits Held', value: formatINR(heldDeposit), color: const Color(0xFFB45309)),
+                    const SizedBox(width: 8),
+                    _PaymentStatBox(label: 'Refunded', value: formatINR(refundedDeposit), color: const Color(0xFF065F46)),
                   ],
-                )
-              : ListView.builder(
-                  padding: const EdgeInsets.all(16),
-                  itemCount: items.length,
-                  itemBuilder: (_, i) {
-                    final p = items[i] as Map<String, dynamic>;
+                ),
+                const SizedBox(height: 12),
+
+                // Filter Pills
+                SingleChildScrollView(
+                  scrollDirection: Axis.horizontal,
+                  child: Row(
+                    children: [
+                      _PayFilterChip(label: 'All (${items.length})', selected: _filter == 'all', onTap: () => setState(() => _filter = 'all')),
+                      const SizedBox(width: 8),
+                      _PayFilterChip(label: 'Held ($heldCount)', selected: _filter == 'held', onTap: () => setState(() => _filter = 'held')),
+                      const SizedBox(width: 8),
+                      _PayFilterChip(label: 'Refunded ($refundedCount)', selected: _filter == 'refunded', onTap: () => setState(() => _filter = 'refunded')),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 12),
+
+                if (filtered.isEmpty)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 32),
+                    child: EmptyStateCard(
+                      icon: Icons.filter_list_off_rounded,
+                      title: 'No matching payments',
+                      subtitle: 'Try switching back to All to see your full history.',
+                    ),
+                  )
+                else
+                  ...filtered.map((raw) {
+                    final p = raw as Map<String, dynamic>;
                     final bookingId = p['bookingId']?.toString();
                     final prodName = mapVal(mapVal(p['booking'], 'product'), 'name')?.toString();
-                    final code = mapVal(p['booking'], 'code')?.toString() ?? p['gatewayRef']?.toString() ?? '';
+                    final code = mapVal(p['booking'], 'code')?.toString() ?? '';
+                    final refId = p['gatewayRef']?.toString() ?? '';
                     final dt = DateTime.tryParse(p['createdAt']?.toString() ?? '')?.toLocal();
                     final method = (p['method']?.toString() ?? '').replaceAll('_', ' ');
                     final depositStatus = p['depositStatus']?.toString() ?? 'HELD';
@@ -982,21 +1066,22 @@ class PaymentHistoryScreen extends ConsumerWidget {
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      prodName ?? code,
+                                      prodName ?? (code.isNotEmpty ? code : refId),
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
                                       style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: UsrexoColors.navy),
                                     ),
                                   ),
+                                  const SizedBox(width: 8),
                                   Text(
                                     formatINR(p['totalAmount'] as num?),
-                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: UsrexoColors.navy),
+                                    style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14.5, color: UsrexoColors.navy),
                                   ),
                                 ],
                               ),
                               const SizedBox(height: 4),
                               Text(
-                                [code, if (dt != null) dateFmt.format(dt), if (method.isNotEmpty) method].join(' • '),
+                                [if (code.isNotEmpty) code, if (dt != null) dateFmt.format(dt), if (method.isNotEmpty) method].join(' • '),
                                 style: const TextStyle(fontSize: 11, color: Colors.black54),
                               ),
                               const SizedBox(height: 8),
@@ -1004,10 +1089,27 @@ class PaymentHistoryScreen extends ConsumerWidget {
                                 children: [
                                   Expanded(
                                     child: Text(
-                                      'Rental ${formatINR(p['rentalAmount'] as num?)} + Deposit ${formatINR(p['depositAmount'] as num?)} ($depositStatus)',
+                                      'Rental ${formatINR(p['rentalAmount'] as num?)} + Dep ${formatINR(p['depositAmount'] as num?)}',
                                       style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w600, color: Colors.black54),
                                     ),
                                   ),
+                                  _depositPill(depositStatus),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              Row(
+                                children: [
+                                  if (refId.isNotEmpty)
+                                    Expanded(
+                                      child: Text(
+                                        'Ref: $refId',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(fontSize: 10, color: Colors.black38, fontFamily: 'monospace'),
+                                      ),
+                                    )
+                                  else
+                                    const Spacer(),
                                   StatusBadge(status: p['status']?.toString() ?? 'PAID'),
                                 ],
                               ),
@@ -1016,8 +1118,71 @@ class PaymentHistoryScreen extends ConsumerWidget {
                         ),
                       ),
                     );
-                  },
-                ),
+                  }),
+              ],
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class _PaymentStatBox extends StatelessWidget {
+  final String label;
+  final String value;
+  final Color color;
+  const _PaymentStatBox({required this.label, required this.value, required this.color});
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 11),
+        decoration: BoxDecoration(
+          color: UsrexoColors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: UsrexoColors.ivoryBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(label, style: const TextStyle(fontSize: 10, fontWeight: FontWeight.w600, color: Colors.black54)),
+            const SizedBox(height: 3),
+            Text(
+              value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w800, color: color),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PayFilterChip extends StatelessWidget {
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+  const _PayFilterChip({required this.label, required this.selected, required this.onTap});
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(999),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        decoration: BoxDecoration(
+          color: selected ? UsrexoColors.navy : UsrexoColors.white,
+          borderRadius: BorderRadius.circular(999),
+          border: Border.all(color: selected ? UsrexoColors.navy : UsrexoColors.ivoryBorder),
+        ),
+        child: Text(
+          label,
+          style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700, color: selected ? Colors.white : UsrexoColors.navy),
         ),
       ),
     );
