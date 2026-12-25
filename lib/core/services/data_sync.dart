@@ -47,7 +47,7 @@ class DataSync {
           ref.invalidate(ownerBookingsProvider);
           break;
         case 3:
-          ref.invalidate(ownerEarningsProvider);
+          ref.invalidate(conversationsProvider);
           break;
         case 4:
           ref.read(authProvider.notifier).refreshUser();

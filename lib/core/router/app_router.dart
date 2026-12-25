@@ -1,3 +1,4 @@
+import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../features/auth/presentation/auth_screens.dart';
@@ -8,6 +9,7 @@ import '../../features/bookings/presentation/checkout_screen.dart';
 import '../../features/chat/presentation/chat_screens.dart';
 import '../../features/notifications/presentation/notifications_screen.dart';
 import '../../features/owner/presentation/add_edit_product_screen.dart';
+import '../../features/owner/presentation/owner_earnings_screen.dart';
 import '../../features/product/presentation/product_detail_screen.dart';
 import '../../features/profile/presentation/profile_screens.dart';
 import '../../features/shell/main_shell.dart';
@@ -73,6 +75,13 @@ final appRouterProvider = Provider<GoRouter>((ref) {
         ),
       ),
       GoRoute(
+        path: '/owner/earnings',
+        builder: (_, __) => Scaffold(
+          appBar: AppBar(title: const Text('Earnings & Payouts')),
+          body: const OwnerEarningsScreen(),
+        ),
+      ),
+      GoRoute(
         path: '/chat/:id',
         builder: (_, state) {
           final extra = state.extra is Map<String, dynamic> ? state.extra as Map<String, dynamic> : <String, dynamic>{};
@@ -80,6 +89,9 @@ final appRouterProvider = Provider<GoRouter>((ref) {
             conversationId: state.pathParameters['id']!,
             counterpartName: extra['name']?.toString() ?? 'Member',
             productName: extra['product']?.toString() ?? '',
+            avatarUrl: extra['avatarUrl']?.toString(),
+            productThumb: extra['productThumb']?.toString(),
+            roleLabel: extra['roleLabel']?.toString(),
           );
         },
       ),

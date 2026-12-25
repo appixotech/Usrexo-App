@@ -75,35 +75,56 @@ class OwnerDashboardScreen extends ConsumerWidget {
                 Row(
                   children: [
                     Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(14)),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('Lifetime Earnings', style: TextStyle(color: Colors.white70, fontSize: 11)),
-                            const SizedBox(height: 4),
-                            Text(formatINR(mapVal(user, 'totalEarnings') as num?), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
-                          ],
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () => context.push('/owner/earnings'),
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(14)),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Lifetime Earnings', style: TextStyle(color: Colors.white70, fontSize: 11)),
+                              const SizedBox(height: 4),
+                              Text(formatINR(mapVal(user, 'totalEarnings') as num?), style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.w800)),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(14)),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('Eligible Payout', style: TextStyle(color: Colors.white70, fontSize: 11)),
-                            const SizedBox(height: 4),
-                            Text(formatINR(pendingPayout), style: const TextStyle(color: UsrexoColors.orange, fontSize: 18, fontWeight: FontWeight.w800)),
-                          ],
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(14),
+                        onTap: () => context.push('/owner/earnings'),
+                        child: Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(color: Colors.white10, borderRadius: BorderRadius.circular(14)),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              const Text('Eligible Payout', style: TextStyle(color: Colors.white70, fontSize: 11)),
+                              const SizedBox(height: 4),
+                              Text(formatINR(pendingPayout), style: const TextStyle(color: UsrexoColors.orange, fontSize: 18, fontWeight: FontWeight.w800)),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ],
+                ),
+                const SizedBox(height: 12),
+                InkWell(
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: () => context.push('/owner/earnings'),
+                  child: const Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      Text('View Earnings & Payouts', style: TextStyle(color: UsrexoColors.orange, fontSize: 12, fontWeight: FontWeight.w700)),
+                      SizedBox(width: 4),
+                      Icon(Icons.arrow_forward_rounded, size: 15, color: UsrexoColors.orange),
+                    ],
+                  ),
                 ),
               ],
             ),

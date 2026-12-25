@@ -52,7 +52,12 @@ class AuthNotifier extends StateNotifier<AuthSessionState> {
   }
 
   Future<void> bootstrap() async {
-    final hasTok = await _repo.hasToken();
+    bool hasTok = false;
+    try {
+      hasTok = await _repo.hasToken();
+    } catch (_) {
+      hasTok = false;
+    }
     if (!hasTok) {
       state = const AuthSessionState(initialized: true, authenticated: false);
       return;

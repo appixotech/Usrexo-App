@@ -1,6 +1,9 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../core/network/api_client.dart';
 
+/// Default upper ceiling — treated as "Any price" so high-value gear is never hidden.
+const int kSearchMaxPriceCap = 10000;
+
 class SearchFilter {
   final String query;
   final String categoryId;
@@ -12,9 +15,20 @@ class SearchFilter {
     this.query = '',
     this.categoryId = 'all',
     this.city = 'All',
-    this.maxPrice = 2000,
+    this.maxPrice = kSearchMaxPriceCap,
     this.sort = 'popular',
   });
+
+  int get activeExtraFilterCount {
+    int count = 0;
+    if (city != 'All') count++;
+    if (maxPrice < kSearchMaxPriceCap) count++;
+    if (sort != 'popular') count++;
+    return count;
+  }
+
+  bool get hasAnyFilter =>
+      query.trim().isNotEmpty || categoryId != 'all' || activeExtraFilterCount > 0;
 
   SearchFilter copyWith({
     String? query,
@@ -42,7 +56,7 @@ final searchResultsProvider = FutureProvider<List<dynamic>>((ref) async {
     if (filter.query.trim().isNotEmpty) 'q': filter.query.trim(),
     if (filter.categoryId != 'all') 'categoryId': filter.categoryId,
     if (filter.city != 'All') 'city': filter.city,
-    'maxPrice': filter.maxPrice,
+    if (filter.maxPrice < kSearchMaxPriceCap) 'maxPrice': filter.maxPrice,
     'sort': filter.sort,
   });
   return List<dynamic>.from(res.data);

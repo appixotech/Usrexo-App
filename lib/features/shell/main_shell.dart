@@ -12,7 +12,6 @@ import '../chat/presentation/chat_screens.dart';
 import '../home/presentation/home_screen.dart';
 import '../notifications/presentation/notifications_screen.dart';
 import '../owner/presentation/owner_dashboard_screen.dart';
-import '../owner/presentation/owner_earnings_screen.dart';
 import '../owner/presentation/owner_listings_screen.dart';
 import '../owner/providers/owner_provider.dart';
 import '../profile/presentation/profile_screens.dart';
@@ -103,7 +102,7 @@ class _MainShellState extends ConsumerState<MainShell> {
       OwnerDashboardScreen(),
       OwnerListingsScreen(),
       BookingsListScreen(asOwner: true),
-      OwnerEarningsScreen(),
+      ChatListScreen(),
       ProfileScreen(),
     ];
 
@@ -120,7 +119,7 @@ class _MainShellState extends ConsumerState<MainShell> {
               ),
               label: 'Requests',
             ),
-            const BottomNavigationBarItem(icon: Icon(Icons.account_balance_wallet_rounded), label: 'Earnings'),
+            const BottomNavigationBarItem(icon: Icon(Icons.chat_bubble_rounded), label: 'Inbox'),
             const BottomNavigationBarItem(icon: Icon(Icons.person_rounded), label: 'Profile'),
           ]
         : const [

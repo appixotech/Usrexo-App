@@ -26,9 +26,11 @@ class OwnerEarningsScreen extends ConsumerWidget {
         final fee = payouts.fold<num>(0, (s, p) => s + ((p as Map)['commissionDeducted'] as num? ?? 0));
         final net = payouts.fold<num>(0, (s, p) => s + ((p as Map)['netPayout'] as num? ?? 0));
 
-        return ListView(
-          padding: const EdgeInsets.all(16),
-          children: [
+        return RefreshIndicator(
+          onRefresh: () => ref.refresh(ownerEarningsProvider.future),
+          child: ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
             Container(
               padding: const EdgeInsets.all(18),
               decoration: BoxDecoration(color: UsrexoColors.navy, borderRadius: BorderRadius.circular(20)),
@@ -76,6 +78,7 @@ class OwnerEarningsScreen extends ConsumerWidget {
                 );
               }),
           ],
+          ),
         );
       },
     );

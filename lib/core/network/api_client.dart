@@ -18,9 +18,15 @@ String extractApiError(Object error, [String fallback = 'Something went wrong. P
       return msg is List ? msg.join(', ') : msg.toString();
     }
     if (error.type == DioExceptionType.connectionTimeout ||
+        error.type == DioExceptionType.receiveTimeout ||
+        error.type == DioExceptionType.sendTimeout ||
         error.type == DioExceptionType.connectionError) {
-      return 'Could not connect to Usrexo server. Check your network.';
+      return 'Server is waking up or unreachable. Please tap once more in a few seconds.';
     }
+  }
+  final raw = error.toString();
+  if (raw.startsWith('Exception: ')) {
+    return raw.replaceFirst('Exception: ', '');
   }
   return fallback;
 }
@@ -29,8 +35,8 @@ final dioProvider = Provider<Dio>((ref) {
   final storage = ref.watch(tokenStorageProvider);
   final dio = Dio(BaseOptions(
     baseUrl: ApiConfig.baseUrl,
-    connectTimeout: const Duration(seconds: 25),
-    receiveTimeout: const Duration(seconds: 30),
+    connectTimeout: const Duration(seconds: 60),
+    receiveTimeout: const Duration(seconds: 60),
     headers: const {'Content-Type': 'application/json'},
   ));
 
