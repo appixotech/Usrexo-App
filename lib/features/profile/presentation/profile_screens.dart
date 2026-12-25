@@ -1569,7 +1569,7 @@ class PoliciesScreen extends ConsumerWidget {
       (
         'Security Deposit Policy',
         s['depositPolicy']?.toString() ?? 'Security deposits are tracked separately and refunded after Return OTP confirmation.',
-        LegalUrls.refundPolicy,
+        LegalUrls.depositPolicy,
         Icons.verified_user_outlined,
       ),
       (
@@ -1622,7 +1622,7 @@ class PoliciesScreen extends ConsumerWidget {
                               style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: UsrexoColors.navy),
                             ),
                           ),
-                          const Icon(Icons.open_in_new_rounded, size: 16, color: UsrexoColors.orangeDeep),
+                          const Icon(Icons.chevron_right_rounded, size: 20, color: Colors.black38),
                         ],
                       ),
                       const SizedBox(height: 6),
