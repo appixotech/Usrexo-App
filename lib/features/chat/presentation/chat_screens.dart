@@ -371,7 +371,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
                                           Row(
                                             children: [
                                               if (sentByMe && lastMsg != null) ...[
-                                                const Icon(Icons.done_all_rounded, size: 14, color: Colors.black38),
+                                                const Icon(Icons.done_rounded, size: 14, color: Colors.black38),
                                                 const SizedBox(width: 4),
                                               ],
                                               Expanded(
@@ -462,18 +462,29 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
   final _scrollCtrl = ScrollController();
   final List<Map<String, dynamic>> _liveMessages = [];
   bool _historyLoaded = false;
+  String? _historyError;
   bool _sending = false;
   bool _otherTyping = false;
   bool _socketConnected = false;
   sio.Socket? _socket;
   Timer? _typingTimer;
 
-  static const _quickReplies = [
+  static const _renterQuickReplies = [
     'Is it still available?',
     'Pickup time works?',
     'On my way!',
     'Sharing OTP shortly',
   ];
+
+  static const _ownerQuickReplies = [
+    "Yes, it's available!",
+    'Pickup time works!',
+    'Sharing location shortly',
+    'Item is ready',
+  ];
+
+  List<String> get _quickReplies =>
+      widget.roleLabel == 'YOUR ITEM' ? _ownerQuickReplies : _renterQuickReplies;
 
   @override
   void initState() {
@@ -499,6 +510,10 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
   }
 
   Future<void> _loadHistory() async {
+    setState(() {
+      _historyLoaded = false;
+      _historyError = null;
+    });
     try {
       final res = await ref.read(dioProvider).get('/conversations/${widget.conversationId}/messages');
       if (!mounted) return;
@@ -510,10 +525,16 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
           ..clear()
           ..addAll(fetched);
         _historyLoaded = true;
+        _historyError = null;
       });
       _scrollToBottom(instant: true);
-    } catch (_) {
-      if (mounted) setState(() => _historyLoaded = true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _historyLoaded = true;
+          _historyError = extractApiError(e);
+        });
+      }
     }
   }
 
@@ -598,21 +619,36 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
     final messenger = ScaffoldMessenger.of(context);
     try {
       if (_socket != null && _socketConnected) {
+        final completer = Completer<dynamic>();
         _socket!.emitWithAck(
           'send_message',
           {'conversationId': widget.conversationId, 'text': text},
           ack: (resp) {
-            if (!mounted) return;
-            if (resp is Map && resp['ok'] == true) {
-              if (presetText == null) _ctrl.clear();
-              ref.invalidate(conversationsProvider);
-            } else {
-              messenger.showSnackBar(
-                SnackBar(content: Text((resp is Map ? resp['error'] : null)?.toString() ?? 'Send failed')),
-              );
-            }
+            if (!completer.isCompleted) completer.complete(resp);
           },
         );
+        final resp = await completer.future.timeout(
+          const Duration(seconds: 10),
+          onTimeout: () => {'ok': false, 'error': 'Message timed out. Please try again.'},
+        );
+        if (!mounted) return;
+        if (resp is Map && resp['ok'] == true) {
+          final ackMsg = resp['message'];
+          if (ackMsg is Map) {
+            final msg = Map<String, dynamic>.from(ackMsg);
+            final id = msg['id']?.toString();
+            if (id == null || !_liveMessages.any((m) => m['id']?.toString() == id)) {
+              setState(() => _liveMessages.add(msg));
+            }
+          }
+          if (presetText == null) _ctrl.clear();
+          ref.invalidate(conversationsProvider);
+          _scrollToBottom();
+        } else {
+          messenger.showSnackBar(
+            SnackBar(content: Text((resp is Map ? resp['error'] : null)?.toString() ?? 'Send failed')),
+          );
+        }
       } else {
         final res = await ref.read(dioProvider).post(
           '/conversations/${widget.conversationId}/messages',
@@ -767,7 +803,15 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
           Expanded(
             child: !_historyLoaded
                 ? const Center(child: CircularProgressIndicator(color: UsrexoColors.navy))
-                : _liveMessages.isEmpty
+                : _historyError != null
+                    ? EmptyStateCard(
+                        icon: Icons.cloud_off_rounded,
+                        title: 'Could not load messages',
+                        subtitle: _historyError!,
+                        actionLabel: 'Retry',
+                        onAction: _loadHistory,
+                      )
+                    : _liveMessages.isEmpty
                     ? Center(
                         child: Padding(
                           padding: const EdgeInsets.all(24),
@@ -897,7 +941,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                                             ),
                                           if (mine) ...[
                                             const SizedBox(width: 4),
-                                            const Icon(Icons.done_all_rounded, size: 13, color: UsrexoColors.orange),
+                                            const Icon(Icons.done_rounded, size: 13, color: Colors.white60),
                                           ],
                                         ],
                                       ),
@@ -911,11 +955,11 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
                       ),
           ),
 
-          // Quick reply suggestion chips
+          // Role-aware quick reply suggestion chips
           Container(
             color: const Color(0xFFF5F1EA),
             padding: const EdgeInsets.only(bottom: 6),
-            height: 38,
+            height: 46,
             child: ListView.separated(
               padding: const EdgeInsets.symmetric(horizontal: 12),
               scrollDirection: Axis.horizontal,
