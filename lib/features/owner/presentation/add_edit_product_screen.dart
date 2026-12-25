@@ -34,6 +34,7 @@ class _AddEditProductScreenState extends ConsumerState<AddEditProductScreen> {
   String? _categoryId;
   String _condition = 'LIKE_NEW';
   String _pickupMethod = 'OWNER_PICKUP';
+  int _minRentalDays = 1;
   bool _ownershipDeclared = true;
   bool _uploadingPhotos = false;
   bool _submitting = false;
@@ -56,6 +57,7 @@ class _AddEditProductScreenState extends ConsumerState<AddEditProductScreen> {
     _categoryId = mapVal(e, 'categoryId')?.toString();
     _condition = mapVal(e, 'condition')?.toString() ?? 'LIKE_NEW';
     _pickupMethod = mapVal(e, 'pickupMethod')?.toString() ?? 'OWNER_PICKUP';
+    _minRentalDays = ((mapVal(e, 'minRentalDays') as num?)?.toInt() ?? 1).clamp(1, 365);
     final existingImgs = (mapVal(e, 'images') as List?) ?? [];
     _imageUrls = existingImgs.map((x) => (x as Map)['url'].toString()).toList();
   }
@@ -116,15 +118,18 @@ class _AddEditProductScreenState extends ConsumerState<AddEditProductScreen> {
 
     setState(() => _submitting = true);
     final now = DateTime.now();
-    final payload = {
+    final hourlyParsed = _hourlyCtrl.text.trim().isEmpty ? null : int.tryParse(_hourlyCtrl.text.trim());
+    final weeklyParsed = _weeklyCtrl.text.trim().isEmpty ? null : int.tryParse(_weeklyCtrl.text.trim());
+    final payload = <String, dynamic>{
       'name': _nameCtrl.text.trim(),
       'categoryId': _categoryId,
       'description': _descCtrl.text.trim(),
       'images': _imageUrls,
-      if (_hourlyCtrl.text.trim().isNotEmpty) 'hourlyPrice': int.tryParse(_hourlyCtrl.text.trim()),
+      if (_isEdit || hourlyParsed != null) 'hourlyPrice': hourlyParsed,
       'dailyPrice': int.parse(_dailyCtrl.text.trim()),
-      if (_weeklyCtrl.text.trim().isNotEmpty) 'weeklyPrice': int.tryParse(_weeklyCtrl.text.trim()),
+      if (_isEdit || weeklyParsed != null) 'weeklyPrice': weeklyParsed,
       'securityDeposit': int.parse(_depositCtrl.text.trim()),
+      'minRentalDays': _minRentalDays,
       'location': _locationCtrl.text.trim(),
       'condition': _condition,
       'pickupMethod': _pickupMethod,
@@ -158,7 +163,16 @@ class _AddEditProductScreenState extends ConsumerState<AddEditProductScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final categories = ((mapVal(ref.watch(homeDataProvider).valueOrNull, 'categories') as List?) ?? []);
+    final homeData = ref.watch(homeDataProvider).valueOrNull;
+    final categories = ((mapVal(homeData, 'categories') as List?) ?? []);
+    final commissionPercent = ((mapVal(mapVal(homeData, 'settings'), 'commissionPercent') as num?) ?? 10).toDouble();
+    final dailyVal = int.tryParse(_dailyCtrl.text.trim()) ?? 0;
+    final weeklyVal = int.tryParse(_weeklyCtrl.text.trim());
+    final netPerDay = dailyVal > 0 ? (dailyVal * (1 - commissionPercent / 100)).round() : 0;
+    final sevenDayTotal = dailyVal * 7;
+    final weeklySavings = (dailyVal > 0 && weeklyVal != null && weeklyVal > 0) ? (sevenDayTotal - weeklyVal) : 0;
+    final weeklyNotDiscounted = dailyVal > 0 && weeklyVal != null && weeklyVal >= sevenDayTotal;
+
     if (_categoryId == null && categories.isNotEmpty) {
       _categoryId = (categories.first as Map)['id'].toString();
     }
@@ -258,28 +272,177 @@ class _AddEditProductScreenState extends ConsumerState<AddEditProductScreen> {
               validator: (v) => (v == null || v.trim().length < 10) ? 'Add a helpful description (min 10 chars)' : null,
             ),
             const SizedBox(height: 12),
-            Row(
-              children: [
-                Expanded(child: TextFormField(controller: _hourlyCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Hourly ₹'))),
-                const SizedBox(width: 8),
-                Expanded(
-                  child: TextFormField(
-                    controller: _dailyCtrl,
-                    keyboardType: TextInputType.number,
-                    decoration: const InputDecoration(labelText: 'Daily ₹ *'),
-                    validator: (v) => (int.tryParse(v ?? '') ?? 0) < 50 ? 'Min ₹50' : null,
+            // Pricing & Rental Rules Card (Daily-first standard)
+            Container(
+              padding: const EdgeInsets.all(14),
+              decoration: BoxDecoration(
+                color: UsrexoColors.white,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(color: UsrexoColors.ivoryBorder),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text('Pricing & Rental Rules', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: UsrexoColors.navy)),
+                  const SizedBox(height: 2),
+                  const Text(
+                    'Set your daily price as primary. Optional weekly discounts are applied automatically for 7+ day bookings.',
+                    style: TextStyle(fontSize: 11, color: Colors.black54),
                   ),
-                ),
-                const SizedBox(width: 8),
-                Expanded(child: TextFormField(controller: _weeklyCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Weekly ₹'))),
-              ],
-            ),
-            const SizedBox(height: 12),
-            TextFormField(
-              controller: _depositCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Refundable Security Deposit ₹ *'),
-              validator: (v) => int.tryParse(v ?? '') == null ? 'Enter valid amount' : null,
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: TextFormField(
+                          controller: _dailyCtrl,
+                          keyboardType: TextInputType.number,
+                          onChanged: (_) => setState(() {}),
+                          decoration: const InputDecoration(labelText: 'Daily Price ₹ *'),
+                          validator: (v) => (int.tryParse(v ?? '') ?? 0) < 50 ? 'Min ₹50' : null,
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: TextFormField(
+                          controller: _depositCtrl,
+                          keyboardType: TextInputType.number,
+                          decoration: const InputDecoration(labelText: 'Security Deposit ₹ *'),
+                          validator: (v) {
+                            final parsed = int.tryParse(v ?? '');
+                            return (parsed == null || parsed < 0) ? 'Enter valid amount' : null;
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                  if (dailyVal >= 50) ...[
+                    const SizedBox(height: 8),
+                    Container(
+                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+                      decoration: BoxDecoration(color: const Color(0xFFF3F8F5), borderRadius: BorderRadius.circular(10)),
+                      child: Row(
+                        children: [
+                          const Icon(Icons.account_balance_wallet_outlined, size: 15, color: Color(0xFF059669)),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              'You earn ~${formatINR(netPerDay)}/day (after ${commissionPercent.toStringAsFixed(commissionPercent % 1 == 0 ? 0 : 1)}% platform fee). Deposit is separate & refundable.',
+                              style: const TextStyle(fontSize: 11, color: Color(0xFF065F46), fontWeight: FontWeight.w600),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                    decoration: BoxDecoration(color: UsrexoColors.ivory, borderRadius: BorderRadius.circular(12)),
+                    child: Row(
+                      children: [
+                        const Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text('Minimum Rental Days', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: UsrexoColors.navy)),
+                              Text('Protects against very short bookings', style: TextStyle(fontSize: 10.5, color: Colors.black54)),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: _minRentalDays > 1 ? () => setState(() => _minRentalDays--) : null,
+                          icon: const Icon(Icons.remove_circle_outline_rounded, size: 20),
+                        ),
+                        Text('$_minRentalDays d', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 13.5, color: UsrexoColors.navy)),
+                        IconButton(
+                          onPressed: _minRentalDays < 30 ? () => setState(() => _minRentalDays++) : null,
+                          icon: const Icon(Icons.add_circle_outline_rounded, size: 20),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _weeklyCtrl,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      labelText: 'Weekly Price ₹ (Optional)',
+                      helperText: 'Leave blank for no weekly discount',
+                      suffixIcon: _weeklyCtrl.text.trim().isNotEmpty
+                          ? IconButton(
+                              tooltip: 'Clear weekly price',
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: () => setState(() => _weeklyCtrl.clear()),
+                            )
+                          : null,
+                    ),
+                    validator: (v) {
+                      final trimmed = v?.trim() ?? '';
+                      if (trimmed.isEmpty) return null;
+                      final parsed = int.tryParse(trimmed);
+                      return (parsed == null || parsed < 1) ? 'Enter a valid amount' : null;
+                    },
+                  ),
+                  if (dailyVal >= 50) ...[
+                    const SizedBox(height: 6),
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        ActionChip(
+                          label: Text('10% off (${formatINR((sevenDayTotal * 0.9).round())})', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700)),
+                          onPressed: () => setState(() => _weeklyCtrl.text = (sevenDayTotal * 0.9).round().toString()),
+                        ),
+                        ActionChip(
+                          label: Text('1 day free (${formatINR(dailyVal * 6)})', style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w700)),
+                          onPressed: () => setState(() => _weeklyCtrl.text = (dailyVal * 6).toString()),
+                        ),
+                      ],
+                    ),
+                  ],
+                  if (weeklyNotDiscounted) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Tip: Set below ${formatINR(sevenDayTotal)} (7 × daily) so weekly bookings save renters money.',
+                      style: const TextStyle(fontSize: 11, color: Color(0xFFB45309), fontWeight: FontWeight.w600),
+                    ),
+                  ] else if (weeklySavings > 0) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      'Renters save ${formatINR(weeklySavings)} on 7-day bookings.',
+                      style: const TextStyle(fontSize: 11, color: Color(0xFF059669), fontWeight: FontWeight.w700),
+                    ),
+                  ],
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    controller: _hourlyCtrl,
+                    enabled: _minRentalDays <= 1,
+                    keyboardType: TextInputType.number,
+                    onChanged: (_) => setState(() {}),
+                    decoration: InputDecoration(
+                      labelText: 'Hourly Price ₹ (Optional)',
+                      helperText: _minRentalDays > 1
+                          ? 'Disabled while minimum rental is more than 1 day'
+                          : 'Leave blank to disable same-day hourly bookings',
+                      suffixIcon: (_minRentalDays <= 1 && _hourlyCtrl.text.trim().isNotEmpty)
+                          ? IconButton(
+                              tooltip: 'Clear hourly price',
+                              icon: const Icon(Icons.close_rounded, size: 18),
+                              onPressed: () => setState(() => _hourlyCtrl.clear()),
+                            )
+                          : null,
+                    ),
+                    validator: (v) {
+                      if (_minRentalDays > 1) return null;
+                      final trimmed = v?.trim() ?? '';
+                      if (trimmed.isEmpty) return null;
+                      final parsed = int.tryParse(trimmed);
+                      return (parsed == null || parsed < 1) ? 'Enter a valid amount' : null;
+                    },
+                  ),
+                ],
+              ),
             ),
             const SizedBox(height: 12),
             Row(

@@ -318,15 +318,105 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
                       ],
                       const SizedBox(height: 16),
 
-                      // Subtle, airy 3-tier rate boxes (no harsh dark fill on Daily)
-                      Row(
-                        children: [
-                          _RateBox(label: 'HOURLY', value: p['hourlyPrice'] != null ? formatINR(p['hourlyPrice']) : '—', highlight: false),
-                          const SizedBox(width: 8),
-                          _RateBox(label: 'DAILY', value: formatINR(p['dailyPrice']), highlight: true),
-                          const SizedBox(width: 8),
-                          _RateBox(label: 'WEEKLY', value: p['weeklyPrice'] != null ? formatINR(p['weeklyPrice']) : '—', highlight: false),
-                        ],
+                      // Clean Daily-first pricing + dynamic active-rate pills (no empty "—" boxes)
+                      Builder(
+                        builder: (_) {
+                          final daily = (p['dailyPrice'] as num?) ?? 0;
+                          final hourly = (p['hourlyPrice'] as num?) ?? 0;
+                          final weekly = (p['weeklyPrice'] as num?) ?? 0;
+                          final minD = ((p['minRentalDays'] as num?)?.toInt() ?? 1).clamp(1, 365);
+                          final weeklySavings = (weekly > 0 && daily > 0 && weekly < daily * 7) ? (daily * 7 - weekly) : 0;
+                          final showHourly = hourly > 0 && minD <= 1;
+
+                          return Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+                                decoration: BoxDecoration(
+                                  color: const Color(0xFFFFFAF4),
+                                  borderRadius: BorderRadius.circular(14),
+                                  border: Border.all(color: UsrexoColors.orange.withValues(alpha: 0.4)),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: RichText(
+                                        text: TextSpan(
+                                          children: [
+                                            TextSpan(
+                                              text: formatINR(daily),
+                                              style: const TextStyle(fontSize: 22, fontWeight: FontWeight.w800, color: UsrexoColors.navy),
+                                            ),
+                                            const TextSpan(
+                                              text: ' / day',
+                                              style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: Colors.black54),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                    if (minD > 1)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+                                        decoration: BoxDecoration(
+                                          color: UsrexoColors.navySoft,
+                                          borderRadius: BorderRadius.circular(999),
+                                        ),
+                                        child: Text(
+                                          'Min. $minD days',
+                                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w800, color: UsrexoColors.navy),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                              if (weekly > 0 || showHourly) ...[
+                                const SizedBox(height: 8),
+                                Wrap(
+                                  spacing: 8,
+                                  runSpacing: 6,
+                                  children: [
+                                    if (weekly > 0)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                        decoration: BoxDecoration(
+                                          color: weeklySavings > 0 ? const Color(0xFFECFDF5) : UsrexoColors.ivory,
+                                          borderRadius: BorderRadius.circular(999),
+                                          border: Border.all(
+                                            color: weeklySavings > 0 ? const Color(0xFFA7F3D0) : UsrexoColors.ivoryBorder,
+                                          ),
+                                        ),
+                                        child: Text(
+                                          weeklySavings > 0
+                                              ? 'Weekly ${formatINR(weekly)} • Save ${formatINR(weeklySavings)} on 7+ days'
+                                              : 'Weekly ${formatINR(weekly)}',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w700,
+                                            color: weeklySavings > 0 ? const Color(0xFF065F46) : UsrexoColors.navy,
+                                          ),
+                                        ),
+                                      ),
+                                    if (showHourly)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+                                        decoration: BoxDecoration(
+                                          color: UsrexoColors.ivory,
+                                          borderRadius: BorderRadius.circular(999),
+                                          border: Border.all(color: UsrexoColors.ivoryBorder),
+                                        ),
+                                        child: Text(
+                                          'Hourly ${formatINR(hourly)}/hr',
+                                          style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: UsrexoColors.navy),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ],
+                            ],
+                          );
+                        },
                       ),
                       const SizedBox(height: 12),
                       Container(
@@ -644,53 +734,6 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
           ),
         );
       },
-    );
-  }
-}
-
-class _RateBox extends StatelessWidget {
-  final String label;
-  final String value;
-  final bool highlight;
-  const _RateBox({required this.label, required this.value, required this.highlight});
-
-  @override
-  Widget build(BuildContext context) {
-    return Expanded(
-      child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 11),
-        decoration: BoxDecoration(
-          // Soft airy highlight instead of heavy orange fill
-          color: highlight ? const Color(0xFFFFFAF4) : UsrexoColors.ivory,
-          borderRadius: BorderRadius.circular(14),
-          border: Border.all(
-            color: highlight ? UsrexoColors.orange.withValues(alpha: 0.45) : UsrexoColors.ivoryBorder,
-            width: highlight ? 1.1 : 1,
-          ),
-        ),
-        child: Column(
-          children: [
-            Text(
-              label,
-              style: TextStyle(
-                fontSize: 9.5,
-                fontWeight: FontWeight.w700,
-                letterSpacing: 0.6,
-                color: highlight ? UsrexoColors.orangeDeep : Colors.black45,
-              ),
-            ),
-            const SizedBox(height: 3),
-            Text(
-              value,
-              style: TextStyle(
-                fontSize: 14,
-                fontWeight: FontWeight.w800,
-                color: highlight ? UsrexoColors.navy : Colors.black87,
-              ),
-            ),
-          ],
-        ),
-      ),
     );
   }
 }

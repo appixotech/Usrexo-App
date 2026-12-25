@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -17,14 +18,25 @@ class BookingRequestScreen extends ConsumerStatefulWidget {
 }
 
 class _BookingRequestScreenState extends ConsumerState<BookingRequestScreen> {
-  String _unit = 'DAILY';
+  bool _isHourly = false;
   DateTime _startDate = DateTime.now().add(const Duration(days: 1));
   DateTime _endDate = DateTime.now().add(const Duration(days: 3));
   int _hours = 4;
   late String _pickupMethod;
   bool _submitting = false;
 
+  Map<String, dynamic>? _quote;
+  bool _quoteLoading = true;
+  String? _quoteError;
+  int _quoteSeq = 0;
+  Timer? _debounce;
+
   int get _minRentalDays => ((widget.product['minRentalDays'] as num?)?.toInt() ?? 1).clamp(1, 365);
+
+  bool get _hourlyEnabled {
+    final hp = (widget.product['hourlyPrice'] as num?) ?? 0;
+    return hp > 0 && _minRentalDays <= 1;
+  }
 
   List<String> get _allowedPickups {
     final pm = widget.product['pickupMethod']?.toString() ?? 'OWNER_PICKUP';
@@ -41,59 +53,64 @@ class _BookingRequestScreenState extends ConsumerState<BookingRequestScreen> {
     if (_endDate.isBefore(minEnd)) {
       _endDate = minEnd;
     }
+    _fetchQuoteNow();
   }
 
-  int get _daySpan {
+  @override
+  void dispose() {
+    _debounce?.cancel();
+    super.dispose();
+  }
+
+  void _scheduleQuote() {
+    _debounce?.cancel();
+    setState(() {
+      _quoteLoading = true;
+      _quoteError = null;
+    });
+    _debounce = Timer(const Duration(milliseconds: 250), _fetchQuoteNow);
+  }
+
+  Future<void> _fetchQuoteNow() async {
+    final seq = ++_quoteSeq;
+    final fmt = DateFormat('yyyy-MM-dd');
+    final effectiveEnd = _isHourly ? _startDate : _endDate;
+    try {
+      final result = await ref.read(bookingsRepositoryProvider).fetchQuote(
+            productId: widget.product['id'].toString(),
+            startDate: fmt.format(_startDate),
+            endDate: fmt.format(effectiveEnd),
+            mode: _isHourly ? 'HOURLY' : 'DATE',
+            hours: _isHourly ? _hours : null,
+          );
+      if (!mounted || seq != _quoteSeq) return;
+      setState(() {
+        _quote = result;
+        _quoteLoading = false;
+        _quoteError = null;
+      });
+    } catch (e) {
+      if (!mounted || seq != _quoteSeq) return;
+      setState(() {
+        _quoteLoading = false;
+        _quoteError = extractApiError(e);
+      });
+    }
+  }
+
+  int get _localDaySpan {
     final s = DateTime(_startDate.year, _startDate.month, _startDate.day);
     final e = DateTime(_endDate.year, _endDate.month, _endDate.day);
     return (e.difference(s).inDays + 1).clamp(1, 365);
   }
 
-  int get _quantity {
-    if (_unit == 'HOURLY') return _hours;
-    if (_unit == 'WEEKLY') return (_daySpan / 7).ceil().clamp(1, 52);
-    return _daySpan;
-  }
-
-  String get _unitLabel {
-    if (_unit == 'HOURLY') return _quantity == 1 ? 'hour' : 'hours';
-    if (_unit == 'WEEKLY') return _quantity == 1 ? 'week' : 'weeks';
-    return _quantity == 1 ? 'day' : 'days';
-  }
-
-  num get _rate {
-    final p = widget.product;
-    final daily = (p['dailyPrice'] as num?) ?? 500;
-    if (_unit == 'HOURLY') return (p['hourlyPrice'] as num?) ?? (daily / 6).round();
-    if (_unit == 'WEEKLY') return (p['weeklyPrice'] as num?) ?? daily * 6;
-    return daily;
-  }
-
-  bool get _belowMinDays => _unit != 'HOURLY' && _daySpan < _minRentalDays;
-
-  bool get _hasDateOverlap {
-    final s = DateTime(_startDate.year, _startDate.month, _startDate.day);
-    final e = _unit == 'HOURLY'
-        ? s
-        : DateTime(_endDate.year, _endDate.month, _endDate.day);
-    final blocked = (widget.product['blockedDates'] as List?) ?? [];
-    for (final item in blocked) {
-      final raw = (item as Map)['date']?.toString();
-      if (raw == null) continue;
-      final d = DateTime.tryParse(raw);
-      if (d != null && !d.isBefore(s) && !d.isAfter(e)) return true;
-    }
-    final existing = (widget.product['bookings'] as List?) ?? [];
-    for (final item in existing) {
-      final m = item as Map;
-      final bs = DateTime.tryParse(m['startDate']?.toString() ?? '');
-      final be = DateTime.tryParse(m['endDate']?.toString() ?? '');
-      if (bs != null && be != null && !bs.isAfter(e) && !s.isAfter(be)) return true;
-    }
-    return false;
-  }
-
   String _formatPickupLabel(String val) => val == 'MEETUP_POINT' ? 'Meetup Point' : 'Owner Pickup';
+
+  String _planBadgeLabel(String plan) {
+    if (plan == 'WEEKLY') return 'Weekly Rate Applied';
+    if (plan == 'HOURLY') return 'Hourly';
+    return 'Daily Rate';
+  }
 
   Future<void> _pickDate(bool isStart) async {
     final today = DateTime.now();
@@ -109,26 +126,27 @@ class _BookingRequestScreenState extends ConsumerState<BookingRequestScreen> {
     setState(() {
       if (isStart) {
         _startDate = picked;
-        if (_unit == 'HOURLY' || _endDate.isBefore(_startDate)) {
+        if (_isHourly || _endDate.isBefore(_startDate)) {
           _endDate = _startDate;
         }
       } else {
         _endDate = picked;
       }
     });
+    _scheduleQuote();
   }
 
   Future<void> _submit() async {
     setState(() => _submitting = true);
     try {
       final fmt = DateFormat('yyyy-MM-dd');
-      final effectiveEnd = _unit == 'HOURLY' ? _startDate : _endDate;
+      final effectiveEnd = _isHourly ? _startDate : _endDate;
       final created = await ref.read(bookingsRepositoryProvider).createBooking(
             productId: widget.product['id'].toString(),
             startDate: fmt.format(_startDate),
             endDate: fmt.format(effectiveEnd),
-            rentalUnit: _unit,
-            quantity: _quantity,
+            mode: _isHourly ? 'HOURLY' : 'DATE',
+            hours: _isHourly ? _hours : null,
             pickupMethod: _pickupMethod,
           );
       if (!mounted) return;
@@ -154,11 +172,23 @@ class _BookingRequestScreenState extends ConsumerState<BookingRequestScreen> {
         ? (rawLoc.isEmpty ? rawCity : '$rawLoc, $rawCity')
         : (rawLoc.isNotEmpty ? rawLoc : rawCity);
 
-    final subtotal = _rate * _quantity;
-    final deposit = (p['securityDeposit'] as num?) ?? 0;
-    final total = subtotal + deposit;
+    final q = _quote;
     final dateFmt = DateFormat('EEE, d MMM');
-    final blockedSubmit = _submitting || _hasDateOverlap || _belowMinDays;
+    final appliedPlan = q?['appliedPlan']?.toString() ?? (_isHourly ? 'HOURLY' : 'DAILY');
+    final daySpan = (q?['daySpan'] as num?)?.toInt() ?? _localDaySpan;
+    final subtotal = (q?['rentalSubtotal'] as num?) ?? 0;
+    final dailyEquivalent = (q?['dailyEquivalentTotal'] as num?) ?? subtotal;
+    final deposit = (q?['securityDeposit'] as num?) ?? ((p['securityDeposit'] as num?) ?? 0);
+    final total = (q?['totalPayable'] as num?) ?? (subtotal + deposit);
+    final savings = (q?['savings'] as num?) ?? 0;
+    final breakdownLabel = q?['breakdownLabel']?.toString() ?? '';
+    final weeklyTip = q?['weeklyTip']?.toString();
+    final validationError = q?['validationError']?.toString();
+    final conflictReason = q?['conflictReason']?.toString();
+    final available = q?['available'] == true;
+
+    final warningText = conflictReason ?? validationError;
+    final blockedSubmit = _submitting || _quoteLoading || (_quoteError != null) || !available;
 
     return Scaffold(
       backgroundColor: UsrexoColors.ivory,
@@ -217,7 +247,7 @@ class _BookingRequestScreenState extends ConsumerState<BookingRequestScreen> {
           ),
           const SizedBox(height: 12),
 
-          // 2. Plan, Dates & Pickup Card
+          // 2. Smart Date & Pickup Card (best price applied automatically by backend)
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -231,45 +261,26 @@ class _BookingRequestScreenState extends ConsumerState<BookingRequestScreen> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    const Text('Rental Plan', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: UsrexoColors.navy)),
-                    if (_unit != 'HOURLY')
+                    const Text('When do you need it?', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: UsrexoColors.navy)),
+                    if (!_isHourly)
                       Container(
                         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                         decoration: BoxDecoration(color: UsrexoColors.navySoft, borderRadius: BorderRadius.circular(999)),
                         child: Text(
-                          '$_daySpan ${_daySpan == 1 ? 'day' : 'days'}',
+                          '$daySpan ${daySpan == 1 ? 'day' : 'days'}',
                           style: const TextStyle(fontSize: 10.5, fontWeight: FontWeight.w800, color: UsrexoColors.navy),
                         ),
                       ),
                   ],
                 ),
-                const SizedBox(height: 10),
-                SizedBox(
-                  width: double.infinity,
-                  child: SegmentedButton<String>(
-                    segments: const [
-                      ButtonSegment(value: 'HOURLY', label: Text('Hourly')),
-                      ButtonSegment(value: 'DAILY', label: Text('Daily')),
-                      ButtonSegment(value: 'WEEKLY', label: Text('Weekly')),
-                    ],
-                    selected: {_unit},
-                    onSelectionChanged: (s) {
-                      final next = s.first;
-                      setState(() {
-                        _unit = next;
-                        if (next == 'HOURLY') {
-                          _endDate = _startDate;
-                        } else if (_endDate.isBefore(_startDate.add(Duration(days: _minRentalDays - 1)))) {
-                          _endDate = _startDate.add(Duration(days: _minRentalDays - 1));
-                        }
-                      });
-                    },
-                  ),
+                const SizedBox(height: 4),
+                const Text(
+                  'Best daily or weekly rate is applied automatically.',
+                  style: TextStyle(fontSize: 11.5, color: Colors.black54),
                 ),
-                const SizedBox(height: 14),
+                const SizedBox(height: 12),
 
-                // Smart date picker: single date for Hourly, start+end for Daily/Weekly
-                if (_unit == 'HOURLY') ...[
+                if (_isHourly) ...[
                   _DateTapCard(label: 'RENTAL DATE', value: dateFmt.format(_startDate), onTap: () => _pickDate(true)),
                   const SizedBox(height: 12),
                   Container(
@@ -281,9 +292,25 @@ class _BookingRequestScreenState extends ConsumerState<BookingRequestScreen> {
                         const Text('Duration', style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700, color: UsrexoColors.navy)),
                         Row(
                           children: [
-                            IconButton(onPressed: _hours > 2 ? () => setState(() => _hours--) : null, icon: const Icon(Icons.remove_circle_outline_rounded)),
+                            IconButton(
+                              onPressed: _hours > 2
+                                  ? () {
+                                      setState(() => _hours--);
+                                      _scheduleQuote();
+                                    }
+                                  : null,
+                              icon: const Icon(Icons.remove_circle_outline_rounded),
+                            ),
                             Text('$_hours hrs', style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: UsrexoColors.navy)),
-                            IconButton(onPressed: _hours < 12 ? () => setState(() => _hours++) : null, icon: const Icon(Icons.add_circle_outline_rounded)),
+                            IconButton(
+                              onPressed: _hours < 12
+                                  ? () {
+                                      setState(() => _hours++);
+                                      _scheduleQuote();
+                                    }
+                                  : null,
+                              icon: const Icon(Icons.add_circle_outline_rounded),
+                            ),
                           ],
                         ),
                       ],
@@ -297,6 +324,46 @@ class _BookingRequestScreenState extends ConsumerState<BookingRequestScreen> {
                       Expanded(child: _DateTapCard(label: 'RETURN DATE', value: dateFmt.format(_endDate), onTap: () => _pickDate(false))),
                     ],
                   ),
+
+                // Optional same-day hourly toggle (only when owner offers hourly pricing)
+                if (_hourlyEnabled) ...[
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 4),
+                    decoration: BoxDecoration(
+                      color: _isHourly ? UsrexoColors.orangeSoft : UsrexoColors.ivory,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: _isHourly ? UsrexoColors.orange : UsrexoColors.ivoryBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        const Icon(Icons.schedule_rounded, size: 17, color: UsrexoColors.orangeDeep),
+                        const SizedBox(width: 8),
+                        const Expanded(
+                          child: Text(
+                            'Need it for just a few hours?',
+                            style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: UsrexoColors.navy),
+                          ),
+                        ),
+                        Switch.adaptive(
+                          value: _isHourly,
+                          activeThumbColor: UsrexoColors.orange,
+                          onChanged: (val) {
+                            setState(() {
+                              _isHourly = val;
+                              if (val) {
+                                _endDate = _startDate;
+                              } else if (_endDate.isBefore(_startDate.add(Duration(days: _minRentalDays - 1)))) {
+                                _endDate = _startDate.add(Duration(days: _minRentalDays - 1));
+                              }
+                            });
+                            _scheduleQuote();
+                          },
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
 
                 const SizedBox(height: 14),
                 if (_allowedPickups.length > 1)
@@ -326,18 +393,36 @@ class _BookingRequestScreenState extends ConsumerState<BookingRequestScreen> {
             ),
           ),
 
-          if (_belowMinDays) ...[
+          if (!_quoteLoading && warningText != null) ...[
             const SizedBox(height: 12),
-            _WarningBanner(text: 'This item requires a minimum rental of $_minRentalDays ${_minRentalDays == 1 ? 'day' : 'days'}.'),
+            _WarningBanner(text: warningText),
           ],
 
-          if (_hasDateOverlap) ...[
+          if (!_quoteLoading && warningText == null && savings > 0 && appliedPlan == 'WEEKLY') ...[
             const SizedBox(height: 12),
-            const _WarningBanner(text: 'Selected dates overlap an existing booking or owner-blocked date. Please choose different dates.'),
+            _InfoBanner(
+              icon: Icons.savings_outlined,
+              bgColor: const Color(0xFFECFDF5),
+              borderColor: const Color(0xFFA7F3D0),
+              fgColor: const Color(0xFF065F46),
+              text: 'Weekly rate applied • You save ${formatINR(savings)} compared to daily pricing!',
+            ),
           ],
+
+          if (!_quoteLoading && warningText == null && weeklyTip != null) ...[
+            const SizedBox(height: 12),
+            _InfoBanner(
+              icon: Icons.lightbulb_outline_rounded,
+              bgColor: UsrexoColors.navySoft,
+              borderColor: const Color(0xFFCBD5E1),
+              fgColor: UsrexoColors.navy,
+              text: weeklyTip,
+            ),
+          ],
+
           const SizedBox(height: 12),
 
-          // 3. Clean Renter-Only Price Breakdown
+          // 3. Server-Calculated Renter-Only Price Summary
           Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
@@ -348,17 +433,84 @@ class _BookingRequestScreenState extends ConsumerState<BookingRequestScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                const Text('Price Summary', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: UsrexoColors.navy)),
-                const SizedBox(height: 10),
-                _RowLine(label: '${formatINR(_rate)} × $_quantity $_unitLabel', value: formatINR(subtotal)),
-                _RowLine(label: 'Refundable security deposit', value: formatINR(deposit)),
-                const Divider(height: 20, color: UsrexoColors.ivoryBorder),
-                _RowLine(
-                  label: 'Total payable (after acceptance)',
-                  value: formatINR(total),
-                  bold: true,
-                  valueColor: UsrexoColors.navy,
+                Row(
+                  children: [
+                    const Text('Price Summary', style: TextStyle(fontWeight: FontWeight.w800, fontSize: 14, color: UsrexoColors.navy)),
+                    const Spacer(),
+                    if (!_quoteLoading && _quoteError == null && q != null)
+                      Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+                        decoration: BoxDecoration(
+                          color: appliedPlan == 'WEEKLY' ? const Color(0xFFECFDF5) : UsrexoColors.ivory,
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          _planBadgeLabel(appliedPlan),
+                          style: TextStyle(
+                            fontSize: 10,
+                            fontWeight: FontWeight.w800,
+                            color: appliedPlan == 'WEEKLY' ? const Color(0xFF065F46) : UsrexoColors.navy,
+                          ),
+                        ),
+                      ),
+                  ],
                 ),
+                const SizedBox(height: 10),
+                if (_quoteLoading)
+                  const Padding(
+                    padding: EdgeInsets.symmetric(vertical: 14),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: UsrexoColors.orange)),
+                        SizedBox(width: 10),
+                        Text('Calculating best price...', style: TextStyle(fontSize: 12.5, color: Colors.black54, fontWeight: FontWeight.w600)),
+                      ],
+                    ),
+                  )
+                else if (_quoteError != null)
+                  Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(_quoteError!, style: const TextStyle(fontSize: 12, color: Color(0xFFBE123C), fontWeight: FontWeight.w600)),
+                      const SizedBox(height: 8),
+                      OutlinedButton.icon(
+                        onPressed: _scheduleQuote,
+                        icon: const Icon(Icons.refresh_rounded, size: 16),
+                        label: const Text('Retry Quote'),
+                      ),
+                    ],
+                  )
+                else ...[
+                  if (savings > 0 && appliedPlan == 'WEEKLY') ...[
+                    _RowLine(
+                      label: 'Standard daily rate ($daySpan days)',
+                      value: formatINR(dailyEquivalent),
+                    ),
+                    _RowLine(
+                      label: 'Weekly discount',
+                      value: '-${formatINR(savings)}',
+                      valueColor: const Color(0xFF059669),
+                    ),
+                    if (breakdownLabel.isNotEmpty)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 4),
+                        child: Text(
+                          breakdownLabel,
+                          style: const TextStyle(fontSize: 11, color: Colors.black45, fontWeight: FontWeight.w500),
+                        ),
+                      ),
+                  ] else
+                    _RowLine(label: breakdownLabel.isNotEmpty ? breakdownLabel : 'Rental subtotal', value: formatINR(subtotal)),
+                  _RowLine(label: 'Refundable security deposit', value: formatINR(deposit)),
+                  const Divider(height: 20, color: UsrexoColors.ivoryBorder),
+                  _RowLine(
+                    label: 'Total payable (after acceptance)',
+                    value: formatINR(total),
+                    bold: true,
+                    valueColor: UsrexoColors.navy,
+                  ),
+                ],
                 const SizedBox(height: 10),
                 Container(
                   padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
@@ -397,7 +549,12 @@ class _BookingRequestScreenState extends ConsumerState<BookingRequestScreen> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(formatINR(total), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: UsrexoColors.navy)),
+                    Text(
+                      _quoteLoading
+                          ? '...'
+                          : (_quoteError != null ? '—' : formatINR(total)),
+                      style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800, color: UsrexoColors.navy),
+                    ),
                     const Text('₹0 charged now', style: TextStyle(fontSize: 11, color: Color(0xFF059669), fontWeight: FontWeight.w700)),
                   ],
                 ),
@@ -466,19 +623,45 @@ class _WarningBanner extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    return _InfoBanner(
+      icon: Icons.warning_amber_rounded,
+      bgColor: const Color(0xFFFFF1F2),
+      borderColor: const Color(0xFFFECDD3),
+      fgColor: const Color(0xFFBE123C),
+      text: text,
+    );
+  }
+}
+
+class _InfoBanner extends StatelessWidget {
+  final IconData icon;
+  final Color bgColor;
+  final Color borderColor;
+  final Color fgColor;
+  final String text;
+  const _InfoBanner({
+    required this.icon,
+    required this.bgColor,
+    required this.borderColor,
+    required this.fgColor,
+    required this.text,
+  });
+
+  @override
+  Widget build(BuildContext context) {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: const Color(0xFFFFF1F2),
+        color: bgColor,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFFECDD3)),
+        border: Border.all(color: borderColor),
       ),
       child: Row(
         children: [
-          const Icon(Icons.warning_amber_rounded, color: Color(0xFFBE123C), size: 18),
+          Icon(icon, color: fgColor, size: 18),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(text, style: const TextStyle(fontSize: 11.5, color: Color(0xFFBE123C), fontWeight: FontWeight.w600)),
+            child: Text(text, style: TextStyle(fontSize: 11.5, color: fgColor, fontWeight: FontWeight.w600)),
           ),
         ],
       ),
@@ -498,9 +681,16 @@ class _RowLine extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 4),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text(label, style: TextStyle(fontSize: bold ? 13 : 12.5, fontWeight: bold ? FontWeight.w800 : FontWeight.w500, color: bold ? UsrexoColors.navy : Colors.black54)),
+          Expanded(
+            child: Text(
+              label,
+              style: TextStyle(fontSize: bold ? 13 : 12.5, fontWeight: bold ? FontWeight.w800 : FontWeight.w500, color: bold ? UsrexoColors.navy : Colors.black54),
+            ),
+          ),
+          const SizedBox(width: 12),
           Text(value, style: TextStyle(fontSize: bold ? 15 : 12.5, fontWeight: FontWeight.w800, color: valueColor ?? UsrexoColors.navy)),
         ],
       ),

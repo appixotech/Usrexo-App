@@ -6,20 +6,41 @@ class BookingsRepository {
   final Dio _dio;
   BookingsRepository(this._dio);
 
+  Future<Map<String, dynamic>> fetchQuote({
+    required String productId,
+    required String startDate,
+    required String endDate,
+    String mode = 'DATE',
+    int? hours,
+  }) async {
+    final res = await _dio.post('/bookings/quote', data: {
+      'productId': productId,
+      'startDate': startDate,
+      'endDate': endDate,
+      'mode': mode,
+      if (hours != null) 'hours': hours,
+    });
+    return Map<String, dynamic>.from(res.data);
+  }
+
   Future<Map<String, dynamic>> createBooking({
     required String productId,
     required String startDate,
     required String endDate,
-    required String rentalUnit,
-    required int quantity,
+    String mode = 'DATE',
+    int? hours,
+    String? rentalUnit,
+    int? quantity,
     required String pickupMethod,
   }) async {
     final res = await _dio.post('/bookings', data: {
       'productId': productId,
       'startDate': startDate,
       'endDate': endDate,
-      'rentalUnit': rentalUnit,
-      'quantity': quantity,
+      'mode': mode,
+      if (hours != null) 'hours': hours,
+      if (rentalUnit != null) 'rentalUnit': rentalUnit,
+      if (quantity != null) 'quantity': quantity,
       'pickupMethod': pickupMethod,
     });
     return Map<String, dynamic>.from(res.data);
