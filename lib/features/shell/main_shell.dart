@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
 import '../../core/services/data_sync.dart';
 import '../../core/services/firebase_service.dart';
+import '../../core/storage/token_storage.dart';
 import '../../core/theme/usrexo_theme.dart';
 import '../auth/providers/auth_provider.dart';
 import '../bookings/presentation/bookings_list_screen.dart';
@@ -115,7 +116,7 @@ class _MainShellState extends ConsumerState<MainShell> {
 
       // Handle tapping a push notification that launched the app from terminated state
       WidgetsBinding.instance.addPostFrameCallback((_) async {
-        final initialMsg = await FirebaseService.takeInitialMessage();
+        final initialMsg = await FirebaseService.takeInitialMessage(ref.read(tokenStorageProvider));
         if (initialMsg != null && mounted) {
           _handleNotificationTap(initialMsg);
         }

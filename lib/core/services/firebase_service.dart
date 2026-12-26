@@ -2,6 +2,7 @@ import 'package:dio/dio.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
+import '../storage/token_storage.dart';
 
 /// Parsed navigation target for tapping an FCM push notification.
 class NotificationDeepLink {
@@ -27,12 +28,25 @@ class FirebaseService {
   static bool _refreshListenerBound = false;
   static Future<String?>? _inFlightToken;
 
-  /// Marks the cold-start notification as consumed so rebuilds never navigate twice.
-  static Future<RemoteMessage?> takeInitialMessage() async {
+  /// Returns the cold-start notification ONLY once per messageId so Flutter
+  /// Hot Restart or stale Android Activity intents never reopen an old screen.
+  static Future<RemoteMessage?> takeInitialMessage(TokenStorage storage) async {
     if (!isInitialized || _initialMessageHandled) return null;
     _initialMessageHandled = true;
     try {
-      return await FirebaseMessaging.instance.getInitialMessage();
+      final msg = await FirebaseMessaging.instance.getInitialMessage();
+      if (msg == null) return null;
+      final msgId = msg.messageId?.trim() ?? '';
+      if (msgId.isEmpty) return null;
+      final lastHandledId = await storage.readLastInitialFcmId();
+      if (lastHandledId == msgId) {
+        if (kDebugMode) {
+          debugPrint('[FirebaseService] Skipping already-handled initial notification ($msgId)');
+        }
+        return null;
+      }
+      await storage.saveLastInitialFcmId(msgId);
+      return msg;
     } catch (_) {
       return null;
     }
