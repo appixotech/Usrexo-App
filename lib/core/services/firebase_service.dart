@@ -3,13 +3,84 @@ import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
 
+/// Parsed navigation target for tapping an FCM push notification.
+class NotificationDeepLink {
+  final String? route;
+  final Map<String, dynamic>? extra;
+  final bool switchToOwner;
+  final int? tabIndex;
+
+  const NotificationDeepLink({
+    this.route,
+    this.extra,
+    this.switchToOwner = false,
+    this.tabIndex,
+  });
+}
+
 /// Manages optional Firebase initialization and FCM push notification tokens.
 /// Safe to run before `GoogleService-Info.plist` / `google-services.json` are added.
 class FirebaseService {
   static bool isInitialized = false;
+  static bool _initialMessageHandled = false;
   static String? _cachedToken;
   static bool _refreshListenerBound = false;
   static Future<String?>? _inFlightToken;
+
+  /// Marks the cold-start notification as consumed so rebuilds never navigate twice.
+  static Future<RemoteMessage?> takeInitialMessage() async {
+    if (!isInitialized || _initialMessageHandled) return null;
+    _initialMessageHandled = true;
+    try {
+      return await FirebaseMessaging.instance.getInitialMessage();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// Maps backend FCM `data` payloads cleanly to GoRouter paths or shell tabs.
+  static NotificationDeepLink resolveDeepLink(
+    Map<String, dynamic> data, {
+    String? notificationTitle,
+  }) {
+    final screen = data['screen']?.toString().trim() ?? '';
+    final type = data['type']?.toString().trim().toUpperCase() ?? '';
+    final bookingId = data['bookingId']?.toString().trim() ?? '';
+    final conversationId = data['conversationId']?.toString().trim() ?? '';
+    final productId = data['productId']?.toString().trim() ?? '';
+
+    if (screen == 'earnings') {
+      return const NotificationDeepLink(route: '/owner/earnings');
+    }
+    if (screen == 'my_items') {
+      return const NotificationDeepLink(switchToOwner: true, tabIndex: 1);
+    }
+    if (screen == 'support') {
+      return const NotificationDeepLink(route: '/profile/support');
+    }
+    if (conversationId.isNotEmpty) {
+      return NotificationDeepLink(
+        route: '/chat/$conversationId',
+        extra: {
+          if (notificationTitle != null && notificationTitle.trim().isNotEmpty)
+            'product': notificationTitle.trim(),
+        },
+      );
+    }
+    if (bookingId.isNotEmpty) {
+      return NotificationDeepLink(route: '/bookings/$bookingId');
+    }
+    if (productId.isNotEmpty) {
+      return NotificationDeepLink(route: '/products/$productId');
+    }
+    if (type == 'CHAT') {
+      return const NotificationDeepLink(tabIndex: 3);
+    }
+    if (type == 'SYSTEM') {
+      return const NotificationDeepLink(route: '/profile/support');
+    }
+    return const NotificationDeepLink(route: '/notifications');
+  }
 
   static Future<void> init() async {
     if (isInitialized) return;
@@ -45,6 +116,9 @@ class FirebaseService {
         if (token != null && token.isNotEmpty) {
           _cachedToken = token;
           debugPrint('[FirebaseService] FCM token acquired (attempt $attempt)');
+          if (kDebugMode) {
+            debugPrint('[FirebaseService] FCM Token: $token');
+          }
           return token;
         }
       } catch (e) {
@@ -72,6 +146,9 @@ class FirebaseService {
       _refreshListenerBound = true;
       FirebaseMessaging.instance.onTokenRefresh.listen((newToken) async {
         _cachedToken = newToken;
+        if (kDebugMode) {
+          debugPrint('[FirebaseService] Refreshed FCM Token: $newToken');
+        }
         try {
           await dio.post('/me/fcm-token', data: {'token': newToken});
           debugPrint('[FirebaseService] Refreshed FCM token registered with backend');

@@ -135,10 +135,24 @@ class NotificationsScreen extends ConsumerWidget {
                       }
                       if (!context.mounted) return;
                       if (bookingId != null && bookingId.isNotEmpty) {
-                        context.push('/bookings/$bookingId');
+                        final title = n['title']?.toString().toLowerCase() ?? '';
+                        if (type == 'PAYMENT' && title.contains('payout')) {
+                          context.push('/owner/earnings');
+                        } else {
+                          context.push('/bookings/$bookingId');
+                        }
                       } else if (type == 'CHAT') {
                         ref.read(selectedTabProvider.notifier).state = 3;
                         context.pop();
+                      } else if (type == 'SYSTEM') {
+                        final title = n['title']?.toString().toLowerCase() ?? '';
+                        if (title.contains('ticket')) {
+                          context.push('/profile/support');
+                        } else if (title.contains('listing')) {
+                          ref.read(appModeProvider.notifier).state = AppMode.owner;
+                          ref.read(selectedTabProvider.notifier).state = 1;
+                          context.pop();
+                        }
                       }
                     },
                     child: Padding(

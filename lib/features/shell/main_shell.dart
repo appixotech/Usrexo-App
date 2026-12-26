@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -28,7 +29,42 @@ class _MainShellState extends ConsumerState<MainShell> {
   AppLifecycleListener? _lifecycleListener;
   Timer? _autoRefreshTimer;
   StreamSubscription<RemoteMessage>? _fcmSub;
+  StreamSubscription<RemoteMessage>? _fcmTapSub;
   bool _isForeground = true;
+
+  void _handleNotificationTap(RemoteMessage msg) {
+    if (!mounted) return;
+    if (kDebugMode) {
+      debugPrint('[PushTap] data=${msg.data} title=${msg.notification?.title}');
+    }
+    final type = msg.data['type']?.toString();
+    if (type == 'CHAT') {
+      ref.invalidate(conversationsProvider);
+    } else {
+      DataSync.refreshAfterBookingChange(ref, msg.data['bookingId']?.toString());
+    }
+    ref.invalidate(notificationsProvider);
+
+    final target = FirebaseService.resolveDeepLink(
+      msg.data,
+      notificationTitle: msg.notification?.title,
+    );
+    if (target.switchToOwner) {
+      ref.read(appModeProvider.notifier).state = AppMode.owner;
+    }
+    if (target.tabIndex != null) {
+      ref.read(selectedTabProvider.notifier).state = target.tabIndex!;
+      DataSync.refreshForTab(
+        ref,
+        target.switchToOwner ? AppMode.owner : ref.read(appModeProvider),
+        target.tabIndex!,
+      );
+      return;
+    }
+    if (target.route != null && target.route!.isNotEmpty) {
+      context.push(target.route!, extra: target.extra);
+    }
+  }
 
   @override
   void initState() {
@@ -73,6 +109,17 @@ class _MainShellState extends ConsumerState<MainShell> {
         }
         ref.invalidate(notificationsProvider);
       });
+
+      // Handle tapping a push notification while app is in background
+      _fcmTapSub = FirebaseMessaging.onMessageOpenedApp.listen(_handleNotificationTap);
+
+      // Handle tapping a push notification that launched the app from terminated state
+      WidgetsBinding.instance.addPostFrameCallback((_) async {
+        final initialMsg = await FirebaseService.takeInitialMessage();
+        if (initialMsg != null && mounted) {
+          _handleNotificationTap(initialMsg);
+        }
+      });
     }
   }
 
@@ -81,6 +128,7 @@ class _MainShellState extends ConsumerState<MainShell> {
     _autoRefreshTimer?.cancel();
     _lifecycleListener?.dispose();
     _fcmSub?.cancel();
+    _fcmTapSub?.cancel();
     super.dispose();
   }
 
