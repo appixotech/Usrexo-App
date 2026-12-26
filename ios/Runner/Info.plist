@@ -79,5 +79,15 @@
 		<string>UIInterfaceOrientationLandscapeLeft</string>
 		<string>UIInterfaceOrientationLandscapeRight</string>
 	</array>
+	<key>GIDClientID</key>
+	<string>902344714686-9r2qh6a8j6r7g0avcjv31u44n9vlmtgv.apps.googleusercontent.com</string>
+	<key>NSCameraUsageDescription</key>
+	<string>Usrexo needs camera access to capture product photos and handover or return condition photos.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Usrexo needs photo library access so you can upload product images and your profile photo.</string>
+	<key>UIBackgroundModes</key>
+	<array>
+		<string>remote-notification</string>
+	</array>
 </dict>
 </plist>
