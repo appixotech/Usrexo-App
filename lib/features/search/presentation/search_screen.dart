@@ -429,6 +429,8 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                 final dailyPrice = (p['dailyPrice'] as num?) ?? 0;
                                 final weeklyPrice = (p['weeklyPrice'] as num?) ?? 0;
                                 final hasWeeklyDeal = dailyPrice > 0 && weeklyPrice > 0 && weeklyPrice < dailyPrice * 7;
+                                final myId = mapVal(ref.watch(authProvider).user, 'id')?.toString();
+                                final isMine = myId != null && p['ownerId']?.toString() == myId;
 
                                 return Material(
                                   color: UsrexoColors.white,
@@ -464,6 +466,22 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                                     ),
                                                     child: const Text(
                                                       'Weekly deal',
+                                                      style: TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w800),
+                                                    ),
+                                                  ),
+                                                ),
+                                              if (isMine)
+                                                Positioned(
+                                                  bottom: 6,
+                                                  left: 6,
+                                                  child: Container(
+                                                    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                    decoration: BoxDecoration(
+                                                      color: UsrexoColors.navy.withValues(alpha: 0.9),
+                                                      borderRadius: BorderRadius.circular(6),
+                                                    ),
+                                                    child: const Text(
+                                                      'Your item',
                                                       style: TextStyle(color: Colors.white, fontSize: 8.5, fontWeight: FontWeight.w800),
                                                     ),
                                                   ),

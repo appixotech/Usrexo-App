@@ -609,6 +609,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                       final reviewCount =
                           ((p['reviewCount'] as num?)?.toInt() ?? 0);
                       final hasDeal = _hasWeeklyDeal(p);
+                      final myId = mapVal(ref.watch(authProvider).user, 'id')
+                          ?.toString();
+                      final isMine =
+                          myId != null && p['ownerId']?.toString() == myId;
 
                       return InkWell(
                         onTap: () => context.push('/products/${p['id']}'),
@@ -645,6 +649,28 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                         ),
                                         child: const Text(
                                           'Weekly deal',
+                                          style: TextStyle(
+                                              color: Colors.white,
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.w800),
+                                        ),
+                                      ),
+                                    ),
+                                  if (isMine)
+                                    Positioned(
+                                      bottom: 6,
+                                      left: 6,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                            horizontal: 6, vertical: 2),
+                                        decoration: BoxDecoration(
+                                          color: UsrexoColors.navy
+                                              .withValues(alpha: 0.9),
+                                          borderRadius:
+                                              BorderRadius.circular(6),
+                                        ),
+                                        child: const Text(
+                                          'Your item',
                                           style: TextStyle(
                                               color: Colors.white,
                                               fontSize: 9,
@@ -782,6 +808,10 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                   final hasDeal = _hasWeeklyDeal(p);
                   final reviewCount =
                       ((p['reviewCount'] as num?)?.toInt() ?? 0);
+                  final myId =
+                      mapVal(ref.watch(authProvider).user, 'id')?.toString();
+                  final isMine =
+                      myId != null && p['ownerId']?.toString() == myId;
 
                   return Padding(
                     padding: const EdgeInsets.only(bottom: 10),
@@ -829,6 +859,25 @@ class _HomeScreenState extends ConsumerState<HomeScreen> {
                                     const SizedBox(height: 5),
                                     Row(
                                       children: [
+                                        if (isMine) ...[
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                                horizontal: 6, vertical: 2),
+                                            decoration: BoxDecoration(
+                                              color: UsrexoColors.navy,
+                                              borderRadius:
+                                                  BorderRadius.circular(6),
+                                            ),
+                                            child: const Text(
+                                              'Your item',
+                                              style: TextStyle(
+                                                  fontSize: 9.5,
+                                                  fontWeight: FontWeight.w800,
+                                                  color: Colors.white),
+                                            ),
+                                          ),
+                                          const SizedBox(width: 6),
+                                        ],
                                         if (hasDeal) ...[
                                           Container(
                                             padding: const EdgeInsets.symmetric(
