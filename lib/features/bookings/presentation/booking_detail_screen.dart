@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
@@ -33,14 +34,51 @@ class BookingDetailScreen extends ConsumerStatefulWidget {
 }
 
 class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
+  static const _waitingStatuses = {
+    'PENDING',
+    'ACCEPTED',
+    'PAYMENT_PENDING',
+    'CONFIRMED',
+    'ACTIVE',
+    'RETURN_PENDING',
+  };
+
   final _otpCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
   final _picker = ImagePicker();
+  AppLifecycleListener? _lifecycleListener;
+  Timer? _pollTimer;
+  bool _isForeground = true;
+  String? _lastStatus;
   String? _conditionPhotoUrl;
   String? _conditionPhotoName;
+  bool _busy = false;
+  bool _uploadingPhoto = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _lifecycleListener = AppLifecycleListener(
+      onResume: () {
+        _isForeground = true;
+        if (mounted) _refreshAll();
+      },
+      onPause: () => _isForeground = false,
+      onInactive: () => _isForeground = false,
+    );
+    // Silent 12s foreground poll only while booking is in an active/waiting state
+    _pollTimer = Timer.periodic(const Duration(seconds: 12), (_) {
+      if (!mounted || !_isForeground || _busy || _uploadingPhoto) return;
+      if (_lastStatus != null && _waitingStatuses.contains(_lastStatus)) {
+        ref.invalidate(bookingDetailProvider(widget.bookingId));
+      }
+    });
+  }
 
   @override
   void dispose() {
+    _pollTimer?.cancel();
+    _lifecycleListener?.dispose();
     _otpCtrl.dispose();
     _noteCtrl.dispose();
     super.dispose();
@@ -51,8 +89,10 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
   }
 
   Future<void> _pickConditionPhoto(String folder) async {
+    if (_uploadingPhoto || _busy) return;
     final file = await _picker.pickImage(source: ImageSource.camera, imageQuality: 80);
     if (file == null) return;
+    setState(() => _uploadingPhoto = true);
     try {
       final secureUrl = await ref.read(ownerRepositoryProvider).uploadImage(file, folder: folder);
       if (mounted) {
@@ -65,10 +105,14 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(extractApiError(e))));
       }
+    } finally {
+      if (mounted) setState(() => _uploadingPhoto = false);
     }
   }
 
   Future<void> _runAction(Future<void> Function() action, String successMsg) async {
+    if (_busy) return;
+    setState(() => _busy = true);
     try {
       await action();
       if (!mounted) return;
@@ -84,6 +128,36 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(extractApiError(e))));
       }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _confirmReject() async {
+    if (_busy) return;
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Reject Booking Request?', style: TextStyle(fontWeight: FontWeight.w800)),
+        content: const Text(
+          'The renter will be notified and these dates will stay open for other bookings.',
+          style: TextStyle(fontSize: 12.5, color: Colors.black54),
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Keep')),
+          ElevatedButton(
+            style: ElevatedButton.styleFrom(backgroundColor: Colors.redAccent),
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('Reject'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && mounted) {
+      await _runAction(
+        () => ref.read(bookingsRepositoryProvider).ownerRespond(widget.bookingId, 'reject'),
+        'Booking rejected',
+      );
     }
   }
 
@@ -293,6 +367,7 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
       ),
       data: (b) {
         final status = b['status']?.toString() ?? 'PENDING';
+        _lastStatus = status;
         final isOwner = b['ownerId']?.toString() == currentUserId;
         final isRenter = b['renterId']?.toString() == currentUserId;
         final timeline = (b['timeline'] as List?) ?? [];
@@ -302,11 +377,18 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
         final thumb = imgs.isNotEmpty ? (imgs.first as Map)['url']?.toString() : null;
         final counterpart = isOwner ? b['renter'] : b['owner'];
         final counterpartName = mapStr(counterpart, 'name', 'Member');
+        final counterpartAvatar = mapVal(counterpart, 'avatarUrl')?.toString();
         final counterpartRating = mapVal(counterpart, 'rating');
         final payment = b['payment'] as Map?;
         final depositStatus = payment?['depositStatus']?.toString();
         final handoverPhoto = b['handoverPhotoUrl']?.toString();
         final returnPhoto = b['returnPhotoUrl']?.toString();
+        final currentUser = ref.watch(authProvider).user;
+        final payoutMethod = mapVal(currentUser, 'payoutMethod')?.toString() ?? '';
+        final hasPayoutAccount = (payoutMethod == 'UPI' &&
+                (mapVal(currentUser, 'payoutUpiId')?.toString().trim().isNotEmpty ?? false)) ||
+            (payoutMethod == 'BANK' &&
+                (mapVal(currentUser, 'payoutAccountNumber')?.toString().trim().isNotEmpty ?? false));
 
         return Scaffold(
           backgroundColor: UsrexoColors.ivory,
@@ -392,13 +474,31 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
                   ),
                   child: Row(
                     children: [
-                      CircleAvatar(
-                        radius: 21,
-                        backgroundColor: isOwner ? UsrexoColors.orangeDeep : UsrexoColors.navy,
-                        child: Text(
-                          counterpartName.substring(0, 1).toUpperCase(),
-                          style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                      Container(
+                        width: 42,
+                        height: 42,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: isOwner ? UsrexoColors.orangeDeep : UsrexoColors.navy,
                         ),
+                        clipBehavior: Clip.antiAlias,
+                        child: (counterpartAvatar != null && counterpartAvatar.startsWith('http'))
+                            ? Image.network(
+                                counterpartAvatar,
+                                fit: BoxFit.cover,
+                                errorBuilder: (_, __, ___) => Center(
+                                  child: Text(
+                                    counterpartName.substring(0, 1).toUpperCase(),
+                                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                                  ),
+                                ),
+                              )
+                            : Center(
+                                child: Text(
+                                  counterpartName.substring(0, 1).toUpperCase(),
+                                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.w800),
+                                ),
+                              ),
                       ),
                       const SizedBox(width: 12),
                       Expanded(
@@ -444,24 +544,37 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
                       children: [
                         Expanded(
                           child: OutlinedButton(
-                            onPressed: () => _runAction(
-                              () => ref.read(bookingsRepositoryProvider).ownerRespond(widget.bookingId, 'reject'),
-                              'Booking rejected',
-                            ),
+                            onPressed: _busy ? null : _confirmReject,
                             child: const Text('Reject'),
                           ),
                         ),
                         const SizedBox(width: 10),
                         Expanded(
                           child: ElevatedButton(
-                            onPressed: () => _runAction(
-                              () => ref.read(bookingsRepositoryProvider).ownerRespond(widget.bookingId, 'accept'),
-                              'Accepted! Awaiting renter payment.',
-                            ),
-                            child: const Text('Accept'),
+                            onPressed: _busy
+                                ? null
+                                : () => _runAction(
+                                      () => ref.read(bookingsRepositoryProvider).ownerRespond(widget.bookingId, 'accept'),
+                                      'Accepted! Awaiting renter payment.',
+                                    ),
+                            child: _busy
+                                ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                : const Text('Accept'),
                           ),
                         ),
                       ],
+                    ),
+                  ),
+
+                if (status == 'PENDING' && isRenter)
+                  const _ActionCard(
+                    title: 'Waiting for owner response',
+                    icon: Icons.hourglass_top_rounded,
+                    bg: Color(0xFFFFFBEB),
+                    border: Color(0xFFFDE68A),
+                    child: Text(
+                      'The owner has up to 12 hours to accept or decline. As soon as they accept, the Pay Now button will appear here automatically.',
+                      style: TextStyle(fontSize: 12, color: Colors.black87, height: 1.4),
                     ),
                   ),
 
@@ -478,6 +591,18 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
                     ),
                   ),
 
+                if ((status == 'PAYMENT_PENDING' || status == 'ACCEPTED') && isOwner)
+                  const _ActionCard(
+                    title: 'Waiting for renter payment',
+                    icon: Icons.schedule_rounded,
+                    bg: UsrexoColors.navySoft,
+                    border: Color(0xFFD6E2EE),
+                    child: Text(
+                      'You accepted this request. The renter has up to 24 hours to complete payment before dates unlock automatically.',
+                      style: TextStyle(fontSize: 12, color: UsrexoColors.navy, height: 1.4),
+                    ),
+                  ),
+
                 if (status == 'CONFIRMED')
                   _ActionCard(
                     title: isOwner ? 'Verify Handover OTP to start rental' : 'Share Handover OTP at pickup',
@@ -488,27 +613,42 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
                         ? Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              TextField(controller: _otpCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Enter 4-digit Handover OTP', fillColor: Colors.white)),
+                              TextField(
+                                controller: _otpCtrl,
+                                keyboardType: TextInputType.number,
+                                maxLength: 4,
+                                decoration: const InputDecoration(
+                                  labelText: 'Enter 4-digit Handover OTP',
+                                  fillColor: Colors.white,
+                                  counterText: '',
+                                ),
+                              ),
                               const SizedBox(height: 8),
                               TextField(controller: _noteCtrl, decoration: const InputDecoration(labelText: 'Condition note (optional)', fillColor: Colors.white)),
                               const SizedBox(height: 8),
                               OutlinedButton.icon(
-                                onPressed: () => _pickConditionPhoto('handovers'),
-                                icon: const Icon(Icons.camera_alt_rounded, size: 16),
-                                label: Text(_conditionPhotoName ?? 'Attach handover condition photo'),
+                                onPressed: (_uploadingPhoto || _busy) ? null : () => _pickConditionPhoto('handovers'),
+                                icon: _uploadingPhoto
+                                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                                    : const Icon(Icons.camera_alt_rounded, size: 16),
+                                label: Text(_uploadingPhoto ? 'Uploading photo...' : (_conditionPhotoName ?? 'Attach handover condition photo')),
                               ),
                               const SizedBox(height: 10),
                               ElevatedButton(
-                                onPressed: () => _runAction(
-                                  () => ref.read(bookingsRepositoryProvider).confirmHandover(
-                                        widget.bookingId,
-                                        _otpCtrl.text.trim(),
-                                        photoUrl: _conditionPhotoUrl,
-                                        notes: _noteCtrl.text.trim(),
-                                      ),
-                                  'Handover verified! Rental is Active.',
-                                ),
-                                child: const Text('Verify Handover & Start'),
+                                onPressed: (_busy || _uploadingPhoto)
+                                    ? null
+                                    : () => _runAction(
+                                          () => ref.read(bookingsRepositoryProvider).confirmHandover(
+                                                widget.bookingId,
+                                                _otpCtrl.text.trim(),
+                                                photoUrl: _conditionPhotoUrl,
+                                                notes: _noteCtrl.text.trim(),
+                                              ),
+                                          'Handover verified! Rental is Active.',
+                                        ),
+                                child: _busy
+                                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                    : const Text('Verify Handover & Start'),
                               ),
                             ],
                           )
@@ -525,11 +665,27 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
                     bg: const Color(0xFFECFDF5),
                     border: const Color(0xFFA7F3D0),
                     child: ElevatedButton(
-                      onPressed: () => _runAction(
-                        () => ref.read(bookingsRepositoryProvider).initiateReturn(widget.bookingId),
-                        'Return initiated!',
-                      ),
-                      child: const Text('Initiate Return'),
+                      onPressed: _busy
+                          ? null
+                          : () => _runAction(
+                                () => ref.read(bookingsRepositoryProvider).initiateReturn(widget.bookingId),
+                                'Return initiated!',
+                              ),
+                      child: _busy
+                          ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                          : const Text('Initiate Return'),
+                    ),
+                  ),
+
+                if (status == 'ACTIVE' && isOwner)
+                  const _ActionCard(
+                    title: 'Rental in progress',
+                    icon: Icons.check_circle_outline_rounded,
+                    bg: Color(0xFFECFDF5),
+                    border: Color(0xFFA7F3D0),
+                    child: Text(
+                      'The renter currently has this item. Once they tap Initiate Return, you can inspect condition and enter the Return OTP here.',
+                      style: TextStyle(fontSize: 12, color: Color(0xFF065F46), height: 1.4),
                     ),
                   ),
 
@@ -543,40 +699,140 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
                         ? Column(
                             crossAxisAlignment: CrossAxisAlignment.stretch,
                             children: [
-                              TextField(controller: _otpCtrl, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: 'Enter 4-digit Return OTP', fillColor: Colors.white)),
+                              TextField(
+                                controller: _otpCtrl,
+                                keyboardType: TextInputType.number,
+                                maxLength: 4,
+                                decoration: const InputDecoration(
+                                  labelText: 'Enter 4-digit Return OTP',
+                                  fillColor: Colors.white,
+                                  counterText: '',
+                                ),
+                              ),
                               const SizedBox(height: 8),
-                              TextField(controller: _noteCtrl, decoration: const InputDecoration(labelText: 'Return condition note', fillColor: Colors.white)),
+                              TextField(controller: _noteCtrl, decoration: const InputDecoration(labelText: 'Return condition note (optional)', fillColor: Colors.white)),
                               const SizedBox(height: 8),
                               OutlinedButton.icon(
-                                onPressed: () => _pickConditionPhoto('returns'),
-                                icon: const Icon(Icons.camera_alt_rounded, size: 16),
-                                label: Text(_conditionPhotoName ?? 'Attach return condition photo'),
+                                onPressed: (_uploadingPhoto || _busy) ? null : () => _pickConditionPhoto('returns'),
+                                icon: _uploadingPhoto
+                                    ? const SizedBox(width: 14, height: 14, child: CircularProgressIndicator(strokeWidth: 2))
+                                    : const Icon(Icons.camera_alt_rounded, size: 16),
+                                label: Text(_uploadingPhoto ? 'Uploading photo...' : (_conditionPhotoName ?? 'Attach return condition photo')),
                               ),
                               const SizedBox(height: 10),
                               ElevatedButton(
-                                onPressed: () => _runAction(
-                                  () => ref.read(bookingsRepositoryProvider).confirmReturn(
-                                        widget.bookingId,
-                                        _otpCtrl.text.trim(),
-                                        photoUrl: _conditionPhotoUrl,
-                                        notes: _noteCtrl.text.trim(),
-                                      ),
-                                  'Return verified! Deposit refunded.',
-                                ),
-                                child: const Text('Confirm Return & Refund Deposit'),
+                                onPressed: (_busy || _uploadingPhoto)
+                                    ? null
+                                    : () => _runAction(
+                                          () => ref.read(bookingsRepositoryProvider).confirmReturn(
+                                                widget.bookingId,
+                                                _otpCtrl.text.trim(),
+                                                photoUrl: _conditionPhotoUrl,
+                                                notes: _noteCtrl.text.trim(),
+                                              ),
+                                          'Return verified! Deposit refund queued for Admin review.',
+                                        ),
+                                child: _busy
+                                    ? const SizedBox(width: 16, height: 16, child: CircularProgressIndicator(strokeWidth: 2, color: Colors.white))
+                                    : const Text('Confirm Return & Complete'),
                               ),
                             ],
                           )
                         : _OtpDisplayBox(
                             otp: b['returnOtp']?.toString() ?? '----',
-                            caption: 'Share this OTP when returning the item to trigger your deposit refund.',
+                            caption: 'Share this OTP when returning the item. Your deposit refund will be initiated after review.',
                           ),
                   ),
+
+                if (isOwner &&
+                    !hasPayoutAccount &&
+                    ['CONFIRMED', 'ACTIVE', 'RETURN_PENDING', 'COMPLETED'].contains(status)) ...[
+                  Material(
+                    color: UsrexoColors.orangeSoft,
+                    borderRadius: BorderRadius.circular(16),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(16),
+                      onTap: () => context.push('/owner/earnings'),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 11),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(color: UsrexoColors.orange.withValues(alpha: 0.45)),
+                        ),
+                        child: Row(
+                          children: [
+                            const Icon(Icons.account_balance_wallet_outlined, size: 19, color: UsrexoColors.orangeDeep),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                'Add your UPI or Bank Account to receive your ${formatINR(b['ownerEarnings'] as num?)} payout.',
+                                style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: UsrexoColors.navy),
+                              ),
+                            ),
+                            const Text('Add', style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: UsrexoColors.orangeDeep)),
+                            const Icon(Icons.chevron_right_rounded, size: 18, color: UsrexoColors.orangeDeep),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+
+                if (status == 'COMPLETED' && isOwner) ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: UsrexoColors.navySoft,
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    child: InkWell(
+                      onTap: () => context.push('/owner/earnings'),
+                      child: const Row(
+                        children: [
+                          Icon(Icons.info_outline_rounded, size: 16, color: UsrexoColors.navy),
+                          SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              'Payout enters a 24h cooling window before settlement. View Earnings & Payouts →',
+                              style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: UsrexoColors.navy),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
+
+                if (status == 'COMPLETED' && isRenter && depositStatus == 'HELD') ...[
+                  Container(
+                    padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFECFDF5),
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: const Color(0xFFA7F3D0)),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(Icons.verified_user_rounded, size: 16, color: Color(0xFF059669)),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Your security deposit refund is queued for review and will be sent back to your original payment method.',
+                            style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600, color: Color(0xFF065F46)),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                ],
 
                 if (status == 'COMPLETED' && isRenter && !hasMyReview) ...[
                   ElevatedButton.icon(
                     style: ElevatedButton.styleFrom(backgroundColor: UsrexoColors.orange, padding: const EdgeInsets.symmetric(vertical: 14)),
-                    onPressed: _openReviewSheet,
+                    onPressed: _busy ? null : _openReviewSheet,
                     icon: const Icon(Icons.star_rounded),
                     label: const Text('Rate & Review this Rental'),
                   ),
@@ -603,19 +859,32 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
                       ),
                       const SizedBox(height: 12),
                       _PriceRow(label: 'Rental Subtotal', value: formatINR(b['rentalSubtotal'] as num?)),
-                      const SizedBox(height: 6),
-                      _PriceRow(label: 'Refundable Security Deposit', value: formatINR(b['securityDeposit'] as num?)),
                       if (isOwner) ...[
                         const SizedBox(height: 6),
                         _PriceRow(label: 'Platform Commission', value: '− ${formatINR(b['platformCommission'] as num?)}'),
+                        const Divider(height: 20, color: UsrexoColors.ivoryBorder),
+                        _PriceRow(
+                          label: 'Your Net Earnings',
+                          value: formatINR(b['ownerEarnings'] as num?),
+                          bold: true,
+                          accent: UsrexoColors.orangeDeep,
+                        ),
+                        const SizedBox(height: 8),
+                        _PriceRow(
+                          label: 'Security Deposit (held & refunded to renter)',
+                          value: formatINR(b['securityDeposit'] as num?),
+                        ),
+                      ] else ...[
+                        const SizedBox(height: 6),
+                        _PriceRow(label: 'Refundable Security Deposit', value: formatINR(b['securityDeposit'] as num?)),
+                        const Divider(height: 20, color: UsrexoColors.ivoryBorder),
+                        _PriceRow(
+                          label: 'Total Payable',
+                          value: formatINR(b['totalPayable'] as num?),
+                          bold: true,
+                          accent: UsrexoColors.navy,
+                        ),
                       ],
-                      const Divider(height: 20, color: UsrexoColors.ivoryBorder),
-                      _PriceRow(
-                        label: isOwner ? 'Your Net Earnings' : 'Total Payable',
-                        value: formatINR((isOwner ? b['ownerEarnings'] : b['totalPayable']) as num?),
-                        bold: true,
-                        accent: isOwner ? UsrexoColors.orangeDeep : UsrexoColors.navy,
-                      ),
                       if (payment?['gatewayRef'] != null) ...[
                         const SizedBox(height: 8),
                         Text('Payment Ref: ${payment!['gatewayRef']}', style: const TextStyle(fontSize: 10.5, color: Colors.black45)),
@@ -805,7 +1074,13 @@ class _PriceRow extends StatelessWidget {
     return Row(
       mainAxisAlignment: MainAxisAlignment.spaceBetween,
       children: [
-        Text(label, style: TextStyle(fontSize: bold ? 13.5 : 12.5, fontWeight: bold ? FontWeight.w800 : FontWeight.w500, color: bold ? UsrexoColors.navy : Colors.black54)),
+        Expanded(
+          child: Text(
+            label,
+            style: TextStyle(fontSize: bold ? 13.5 : 12.5, fontWeight: bold ? FontWeight.w800 : FontWeight.w500, color: bold ? UsrexoColors.navy : Colors.black54),
+          ),
+        ),
+        const SizedBox(width: 8),
         Text(value, style: TextStyle(fontSize: bold ? 15 : 12.5, fontWeight: bold ? FontWeight.w800 : FontWeight.w700, color: accent ?? UsrexoColors.navy)),
       ],
     );
