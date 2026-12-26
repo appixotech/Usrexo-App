@@ -288,6 +288,10 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
                           final lastText = lastMsg?['text']?.toString() ?? 'Start chatting...';
                           final sentByMe = lastMsg?['senderId']?.toString() == myId;
                           final timeLabel = _formatListTime(lastMsg?['createdAt'] ?? c['lastMessageAt']);
+                          final rawUnread = c['unreadCount'];
+                          final unreadCount = rawUnread is num
+                              ? rawUnread.toInt()
+                              : (lastMsg != null && !sentByMe && lastMsg['read'] != true ? 1 : 0);
 
                           return Material(
                             color: UsrexoColors.white,
@@ -297,13 +301,16 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
                             ),
                             child: InkWell(
                               borderRadius: BorderRadius.circular(18),
-                              onTap: () => context.push('/chat/${c['id']}', extra: {
-                                'name': otherName,
-                                'product': productName,
-                                'avatarUrl': avatarUrl,
-                                'productThumb': prodThumb,
-                                'roleLabel': isRenter ? 'RENTING' : 'YOUR ITEM',
-                              }),
+                              onTap: () async {
+                                await context.push('/chat/${c['id']}', extra: {
+                                  'name': otherName,
+                                  'product': productName,
+                                  'avatarUrl': avatarUrl,
+                                  'productThumb': prodThumb,
+                                  'roleLabel': isRenter ? 'RENTING' : 'YOUR ITEM',
+                                });
+                                if (mounted) ref.invalidate(conversationsProvider);
+                              },
                               child: Padding(
                                 padding: const EdgeInsets.all(12),
                                 child: Row(
@@ -379,9 +386,33 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
                                                   sentByMe && lastMsg != null ? 'You: $lastText' : lastText,
                                                   maxLines: 1,
                                                   overflow: TextOverflow.ellipsis,
-                                                  style: const TextStyle(fontSize: 12, color: Colors.black54),
+                                                  style: TextStyle(
+                                                    fontSize: 12,
+                                                    color: unreadCount > 0 ? UsrexoColors.navy : Colors.black54,
+                                                    fontWeight: unreadCount > 0 ? FontWeight.w700 : FontWeight.w400,
+                                                  ),
                                                 ),
                                               ),
+                                              if (unreadCount > 0) ...[
+                                                const SizedBox(width: 8),
+                                                Container(
+                                                  constraints: const BoxConstraints(minWidth: 20, minHeight: 20),
+                                                  padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                                                  alignment: Alignment.center,
+                                                  decoration: BoxDecoration(
+                                                    color: UsrexoColors.orange,
+                                                    borderRadius: BorderRadius.circular(999),
+                                                  ),
+                                                  child: Text(
+                                                    unreadCount > 99 ? '99+' : '$unreadCount',
+                                                    style: const TextStyle(
+                                                      color: Colors.white,
+                                                      fontSize: 10,
+                                                      fontWeight: FontWeight.w800,
+                                                    ),
+                                                  ),
+                                                ),
+                                              ],
                                             ],
                                           ),
                                         ],

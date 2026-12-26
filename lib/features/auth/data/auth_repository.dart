@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:dio/dio.dart';
 import 'package:firebase_auth/firebase_auth.dart' as fb;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -43,14 +44,14 @@ class AuthRepository {
       if (fbIdToken == null || fbIdToken.isEmpty) {
         throw Exception('Firebase did not return an ID token.');
       }
-      final fcmToken = await FirebaseService.getFcmToken();
       final res = await _dio.post('/auth/firebase', data: {
         'idToken': fbIdToken,
         if (account.displayName != null && account.displayName!.isNotEmpty) 'name': account.displayName,
-        if (fcmToken != null && fcmToken.isNotEmpty) 'fcmToken': fcmToken,
       });
       final data = Map<String, dynamic>.from(res.data);
       await _storage.saveToken(data['accessToken'] as String);
+      // Do not block sign-in on FCM; also guarantees onTokenRefresh listener is bound
+      unawaited(syncFcmToken());
       return data;
     }
 
@@ -62,6 +63,7 @@ class AuthRepository {
     final res = await _dio.post('/auth/google', data: {'idToken': idToken});
     final data = Map<String, dynamic>.from(res.data);
     await _storage.saveToken(data['accessToken'] as String);
+    unawaited(syncFcmToken());
     return data;
   }
 
@@ -93,14 +95,13 @@ class AuthRepository {
         if (fbIdToken == null || fbIdToken.isEmpty) {
           throw Exception('Firebase did not return an ID token.');
         }
-        final fcmToken = await FirebaseService.getFcmToken();
         final res = await _dio.post('/auth/firebase', data: {
           'idToken': fbIdToken,
           if (fullName.isNotEmpty) 'name': fullName,
-          if (fcmToken != null && fcmToken.isNotEmpty) 'fcmToken': fcmToken,
         });
         final data = Map<String, dynamic>.from(res.data);
         await _storage.saveToken(data['accessToken'] as String);
+        unawaited(syncFcmToken());
         return data;
       }
 
@@ -111,6 +112,7 @@ class AuthRepository {
       });
       final data = Map<String, dynamic>.from(res.data);
       await _storage.saveToken(data['accessToken'] as String);
+      unawaited(syncFcmToken());
       return data;
     } on SignInWithAppleAuthorizationException catch (e) {
       if (e.code == AuthorizationErrorCode.canceled) return null;

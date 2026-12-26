@@ -41,13 +41,14 @@ class _MainShellState extends ConsumerState<MainShell> {
         if (!mounted) return;
         DataSync.refreshForTab(ref, ref.read(appModeProvider), ref.read(selectedTabProvider));
         ref.invalidate(ownerBookingsProvider);
+        ref.invalidate(conversationsProvider);
         ref.invalidate(notificationsProvider);
       },
       onPause: () => _isForeground = false,
       onInactive: () => _isForeground = false,
     );
 
-    // Silent foreground auto-refresh every 20s for live status tabs
+    // Silent foreground auto-refresh every 20s for live status tabs & badges
     _autoRefreshTimer = Timer.periodic(const Duration(seconds: 20), (_) {
       if (!mounted || !_isForeground) return;
       final mode = ref.read(appModeProvider);
@@ -55,10 +56,12 @@ class _MainShellState extends ConsumerState<MainShell> {
       if (tab == 2 || tab == 3 || (mode == AppMode.owner && tab == 0)) {
         DataSync.refreshForTab(ref, mode, tab);
       }
+      ref.invalidate(ownerBookingsProvider);
+      ref.invalidate(conversationsProvider);
       ref.invalidate(notificationsProvider);
     });
 
-    // Immediately sync UI whenever a live FCM push notification arrives in foreground
+    // Immediately sync UI & badges whenever a live FCM push notification arrives in foreground
     if (FirebaseService.isInitialized) {
       _fcmSub = FirebaseMessaging.onMessage.listen((msg) {
         if (!mounted) return;
@@ -68,6 +71,7 @@ class _MainShellState extends ConsumerState<MainShell> {
         } else {
           DataSync.refreshAfterBookingChange(ref, msg.data['bookingId']?.toString());
         }
+        ref.invalidate(notificationsProvider);
       });
     }
   }
@@ -86,9 +90,31 @@ class _MainShellState extends ConsumerState<MainShell> {
     final tab = ref.watch(selectedTabProvider);
     final isOwner = mode == AppMode.owner;
 
+    final myId = ref.watch(authProvider).user?['id']?.toString() ?? '';
     final pendingOwnerCount = (ref.watch(ownerBookingsProvider).valueOrNull ?? [])
         .where((b) => (b as Map)['status'] == 'PENDING')
         .length;
+    final unreadChatCount = (ref.watch(conversationsProvider).valueOrNull ?? []).fold<int>(0, (sum, raw) {
+      final c = raw as Map;
+      final count = c['unreadCount'];
+      if (count is num) return sum + count.toInt();
+      final msgs = (c['messages'] as List?) ?? const [];
+      if (msgs.isNotEmpty) {
+        final last = msgs.first as Map;
+        if (last['senderId']?.toString() != myId && last['read'] != true) return sum + 1;
+      }
+      return sum;
+    });
+
+    Widget countBadge(int count, IconData icon) => Badge(
+          isLabelVisible: count > 0,
+          backgroundColor: UsrexoColors.orange,
+          label: Text(
+            count > 99 ? '99+' : '$count',
+            style: const TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800),
+          ),
+          child: Icon(icon),
+        );
 
     const renterTabs = [
       HomeScreen(),
@@ -111,23 +137,24 @@ class _MainShellState extends ConsumerState<MainShell> {
             const BottomNavigationBarItem(icon: Icon(Icons.dashboard_rounded), label: 'Dashboard'),
             const BottomNavigationBarItem(icon: Icon(Icons.inventory_2_rounded), label: 'My Items'),
             BottomNavigationBarItem(
-              icon: Badge(
-                isLabelVisible: pendingOwnerCount > 0,
-                label: Text('$pendingOwnerCount'),
-                backgroundColor: UsrexoColors.orange,
-                child: const Icon(Icons.inbox_rounded),
-              ),
+              icon: countBadge(pendingOwnerCount, Icons.inbox_rounded),
               label: 'Requests',
             ),
-            const BottomNavigationBarItem(icon: Icon(Icons.chat_bubble_rounded), label: 'Inbox'),
+            BottomNavigationBarItem(
+              icon: countBadge(unreadChatCount, Icons.chat_bubble_rounded),
+              label: 'Inbox',
+            ),
             const BottomNavigationBarItem(icon: Icon(Icons.person_rounded), label: 'Profile'),
           ]
-        : const [
-            BottomNavigationBarItem(icon: Icon(Icons.home_rounded), label: 'Home'),
-            BottomNavigationBarItem(icon: Icon(Icons.search_rounded), label: 'Search'),
-            BottomNavigationBarItem(icon: Icon(Icons.calendar_today_rounded), label: 'Bookings'),
-            BottomNavigationBarItem(icon: Icon(Icons.chat_bubble_rounded), label: 'Chat'),
-            BottomNavigationBarItem(icon: Icon(Icons.person_rounded), label: 'Profile'),
+        : [
+            const BottomNavigationBarItem(icon: Icon(Icons.home_rounded), label: 'Home'),
+            const BottomNavigationBarItem(icon: Icon(Icons.search_rounded), label: 'Search'),
+            const BottomNavigationBarItem(icon: Icon(Icons.calendar_today_rounded), label: 'Bookings'),
+            BottomNavigationBarItem(
+              icon: countBadge(unreadChatCount, Icons.chat_bubble_rounded),
+              label: 'Chat',
+            ),
+            const BottomNavigationBarItem(icon: Icon(Icons.person_rounded), label: 'Profile'),
           ];
 
     final safeIndex = tab.clamp(0, 4);

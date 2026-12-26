@@ -1,6 +1,67 @@
+import 'dart:convert';
 import 'package:dio/dio.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../storage/token_storage.dart';
+
+const _redactedKeys = {
+  'authorization',
+  'accesstoken',
+  'idtoken',
+  'identitytoken',
+  'token',
+  'fcmtoken',
+  'password',
+  'code',
+  'handoverotp',
+  'returnotp',
+  'razorpaysignature',
+  'signature',
+  'payoutaccountnumber',
+};
+
+dynamic _redactSensitive(dynamic value) {
+  if (value is Map) {
+    return value.map((k, v) {
+      final key = k.toString();
+      if (_redactedKeys.contains(key.toLowerCase())) {
+        return MapEntry(key, '***');
+      }
+      return MapEntry(key, _redactSensitive(v));
+    });
+  }
+  if (value is List) {
+    return value.map(_redactSensitive).toList();
+  }
+  return value;
+}
+
+String _formatLogBody(dynamic data, {int maxChars = 1200}) {
+  if (data == null) return 'null';
+  String text;
+  try {
+    text = jsonEncode(_redactSensitive(data));
+  } catch (_) {
+    text = data.toString();
+  }
+  if (text.length > maxChars) {
+    return '${text.substring(0, maxChars)}… (${text.length} chars)';
+  }
+  return text;
+}
+
+String _elapsedMs(RequestOptions options) {
+  final start = options.extra['_reqStartMs'];
+  if (start is int) {
+    return '${DateTime.now().millisecondsSinceEpoch - start}ms';
+  }
+  return '?ms';
+}
+
+String _endpointLabel(RequestOptions options) {
+  final query = options.queryParameters.isEmpty ? '' : '?${Uri(queryParameters: options.queryParameters.map((k, v) => MapEntry(k, v?.toString() ?? ''))).query}';
+  return '${options.method} ${options.path}$query';
+}
 
 class ApiConfig {
   // Override at build time with: --dart-define=API_BASE_URL=http://localhost:4000/api/v1
@@ -47,9 +108,32 @@ final dioProvider = Provider<Dio>((ref) {
         if (token != null && token.isNotEmpty) {
           options.headers['Authorization'] = 'Bearer $token';
         }
+        if (kDebugMode) {
+          options.extra['_reqStartMs'] = DateTime.now().millisecondsSinceEpoch;
+          debugPrint('[API] → ${_endpointLabel(options)}');
+        }
         return handler.next(options);
       },
+      onResponse: (response, handler) {
+        if (kDebugMode) {
+          final opts = response.requestOptions;
+          debugPrint(
+            '[API] ← ${response.statusCode} ${_endpointLabel(opts)} (${_elapsedMs(opts)})\n'
+            '      ${_formatLogBody(response.data)}',
+          );
+        }
+        return handler.next(response);
+      },
       onError: (err, handler) async {
+        if (kDebugMode) {
+          final opts = err.requestOptions;
+          final code = err.response?.statusCode?.toString() ?? err.type.name;
+          final body = err.response?.data ?? err.message;
+          debugPrint(
+            '[API] ✗ $code ${_endpointLabel(opts)} (${_elapsedMs(opts)})\n'
+            '      ${_formatLogBody(body)}',
+          );
+        }
         if (err.response?.statusCode == 401) {
           await storage.clearToken();
         }
