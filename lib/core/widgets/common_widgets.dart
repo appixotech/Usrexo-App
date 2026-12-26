@@ -292,7 +292,7 @@ class _UsrexoArcPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     const stroke = 3.2;
-    final rect = Offset(stroke / 2, stroke / 2) &
+    final rect = const Offset(stroke / 2, stroke / 2) &
         Size(size.width - stroke, size.height - stroke);
 
     // Subtle background ring track
