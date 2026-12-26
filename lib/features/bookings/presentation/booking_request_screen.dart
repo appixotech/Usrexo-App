@@ -45,14 +45,43 @@ class _BookingRequestScreenState extends ConsumerState<BookingRequestScreen> {
     return const ['OWNER_PICKUP'];
   }
 
+  bool _isDayUnavailable(DateTime day) {
+    final target = DateTime(day.year, day.month, day.day);
+    final blockedList = (widget.product['blockedDates'] as List?) ?? const [];
+    for (final raw in blockedList) {
+      final dt = DateTime.tryParse((raw as Map)['date']?.toString() ?? '')?.toLocal();
+      if (dt != null && DateTime(dt.year, dt.month, dt.day) == target) return true;
+    }
+    final bookingsList = (widget.product['bookings'] as List?) ?? const [];
+    for (final raw in bookingsList) {
+      final m = raw as Map;
+      final s = DateTime.tryParse(m['startDate']?.toString() ?? '')?.toLocal();
+      final e = DateTime.tryParse(m['endDate']?.toString() ?? '')?.toLocal();
+      if (s == null || e == null) continue;
+      final sDay = DateTime(s.year, s.month, s.day);
+      final eDay = DateTime(e.year, e.month, e.day);
+      if (!target.isBefore(sDay) && !target.isAfter(eDay)) return true;
+    }
+    return false;
+  }
+
+  DateTime _firstSelectableFrom(DateTime from, DateTime last) {
+    var cursor = DateTime(from.year, from.month, from.day);
+    for (var i = 0; i < 60 && !cursor.isAfter(last); i++) {
+      if (!_isDayUnavailable(cursor)) return cursor;
+      cursor = cursor.add(const Duration(days: 1));
+    }
+    return from;
+  }
+
   @override
   void initState() {
     super.initState();
     _pickupMethod = _allowedPickups.first;
+    final lastAllowed = DateTime.now().add(const Duration(days: 365));
+    _startDate = _firstSelectableFrom(_startDate, lastAllowed);
     final minEnd = _startDate.add(Duration(days: _minRentalDays - 1));
-    if (_endDate.isBefore(minEnd)) {
-      _endDate = minEnd;
-    }
+    _endDate = _firstSelectableFrom(_endDate.isBefore(minEnd) ? minEnd : _endDate, lastAllowed);
     _fetchQuoteNow();
   }
 
@@ -114,13 +143,17 @@ class _BookingRequestScreenState extends ConsumerState<BookingRequestScreen> {
 
   Future<void> _pickDate(bool isStart) async {
     final today = DateTime.now();
-    final initial = isStart ? _startDate : _endDate;
-    final first = isStart ? today : _startDate;
+    final last = today.add(const Duration(days: 365));
+    final rawInitial = isStart ? _startDate : _endDate;
+    final first = isStart ? DateTime(today.year, today.month, today.day) : _startDate;
+    final candidate = rawInitial.isBefore(first) ? first : rawInitial;
+    final safeInitial = _firstSelectableFrom(candidate, last);
     final picked = await showDatePicker(
       context: context,
-      initialDate: initial.isBefore(first) ? first : initial,
+      initialDate: safeInitial,
       firstDate: first,
-      lastDate: today.add(const Duration(days: 365)),
+      lastDate: last,
+      selectableDayPredicate: (day) => !_isDayUnavailable(day),
     );
     if (picked == null) return;
     setState(() {

@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import '../../../core/network/api_client.dart';
 import '../../../core/services/data_sync.dart';
 import '../../../core/theme/usrexo_theme.dart';
@@ -334,7 +335,27 @@ class _OwnerListingsScreenState extends ConsumerState<OwnerListingsScreen> {
                                           child: TextButton.icon(
                                             onPressed: isBusy ? null : () => context.push('/owner/listings/new', extra: p),
                                             icon: const Icon(Icons.edit_rounded, size: 15),
-                                            label: Text(status == 'REJECTED' ? 'Fix & Resubmit' : 'Edit', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                                            label: Text(status == 'REJECTED' ? 'Fix' : 'Edit', style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
+                                          ),
+                                        ),
+                                        Expanded(
+                                          child: TextButton.icon(
+                                            onPressed: isBusy
+                                                ? null
+                                                : () => showModalBottomSheet(
+                                                      context: context,
+                                                      isScrollControlled: true,
+                                                      backgroundColor: UsrexoColors.white,
+                                                      shape: const RoundedRectangleBorder(
+                                                        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+                                                      ),
+                                                      builder: (_) => _BlockDatesSheet(
+                                                        productId: id,
+                                                        productName: p['name']?.toString() ?? 'Item',
+                                                      ),
+                                                    ),
+                                            icon: const Icon(Icons.event_busy_rounded, size: 15),
+                                            label: const Text('Dates', style: TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700)),
                                           ),
                                         ),
                                         if (canToggle)
@@ -426,6 +447,291 @@ class _MiniTag extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(color: bg, borderRadius: BorderRadius.circular(6)),
       child: Text(label, style: TextStyle(fontSize: 9.5, fontWeight: FontWeight.w800, color: fg)),
+    );
+  }
+}
+
+class _BlockDatesSheet extends ConsumerStatefulWidget {
+  final String productId;
+  final String productName;
+  const _BlockDatesSheet({required this.productId, required this.productName});
+
+  @override
+  ConsumerState<_BlockDatesSheet> createState() => _BlockDatesSheetState();
+}
+
+class _BlockDatesSheetState extends ConsumerState<_BlockDatesSheet> {
+  final _reasonCtrl = TextEditingController();
+  List<dynamic> _blocked = const [];
+  List<dynamic> _booked = const [];
+  bool _loading = true;
+  bool _saving = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  @override
+  void dispose() {
+    _reasonCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final res = await ref.read(ownerRepositoryProvider).fetchBlockedDates(widget.productId);
+      if (!mounted) return;
+      setState(() {
+        _blocked = (res['blockedDates'] as List?) ?? const [];
+        _booked = (res['bookedRanges'] as List?) ?? const [];
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _loading = false;
+        _error = extractApiError(e);
+      });
+    }
+  }
+
+  Future<void> _blockRange() async {
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final picked = await showDateRangePicker(
+      context: context,
+      firstDate: today,
+      lastDate: today.add(const Duration(days: 365)),
+      builder: (ctx, child) => Theme(
+        data: Theme.of(ctx).copyWith(
+          colorScheme: Theme.of(ctx).colorScheme.copyWith(
+                primary: UsrexoColors.navy,
+                secondary: UsrexoColors.orange,
+              ),
+        ),
+        child: child!,
+      ),
+    );
+    if (picked == null || !mounted) return;
+
+    setState(() => _saving = true);
+    final df = DateFormat('yyyy-MM-dd');
+    try {
+      await ref.read(ownerRepositoryProvider).addBlockedDates(
+            widget.productId,
+            startDate: df.format(picked.start),
+            endDate: df.format(picked.end),
+            reason: _reasonCtrl.text.trim().isEmpty ? 'Personal use' : _reasonCtrl.text.trim(),
+          );
+      _reasonCtrl.clear();
+      DataSync.refreshAfterListingChange(ref);
+      await _load();
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text('Dates blocked on your calendar!')),
+        );
+      }
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(extractApiError(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _unblock(String dateId) async {
+    setState(() => _saving = true);
+    try {
+      await ref.read(ownerRepositoryProvider).removeBlockedDate(widget.productId, dateId);
+      DataSync.refreshAfterListingChange(ref);
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(extractApiError(e))));
+      }
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bottomInset = MediaQuery.of(context).viewInsets.bottom;
+    final dayFmt = DateFormat('EEE, d MMM yyyy');
+    final shortFmt = DateFormat('d MMM');
+
+    return Padding(
+      padding: EdgeInsets.fromLTRB(16, 14, 16, 16 + bottomInset),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: MediaQuery.of(context).size.height * 0.78),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(color: Colors.black12, borderRadius: BorderRadius.circular(999)),
+              ),
+            ),
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Text(
+                        'Manage Availability',
+                        style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: UsrexoColors.navy),
+                      ),
+                      Text(
+                        widget.productName,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(fontSize: 11.5, color: Colors.black54),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: () => Navigator.pop(context),
+                  icon: const Icon(Icons.close_rounded, size: 20),
+                ),
+              ],
+            ),
+            const SizedBox(height: 10),
+            TextField(
+              controller: _reasonCtrl,
+              decoration: const InputDecoration(
+                labelText: 'Reason (optional)',
+                hintText: 'e.g. Personal trip, Maintenance',
+                contentPadding: EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+              ),
+            ),
+            const SizedBox(height: 10),
+            ElevatedButton.icon(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: UsrexoColors.navy,
+                padding: const EdgeInsets.symmetric(vertical: 13),
+              ),
+              onPressed: _saving ? null : _blockRange,
+              icon: const Icon(Icons.date_range_rounded, size: 17),
+              label: Text(_saving ? 'Updating...' : 'Block Date Range'),
+            ),
+            const SizedBox(height: 14),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 28),
+                child: UsrexoLoader(size: 46),
+              )
+            else if (_error != null)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(_error!, style: const TextStyle(color: Color(0xFFBE123C), fontSize: 12)),
+              )
+            else
+              Flexible(
+                child: ListView(
+                  shrinkWrap: true,
+                  children: [
+                    if (_booked.isNotEmpty) ...[
+                      const Text(
+                        'ACTIVE BOOKINGS (CANNOT BLOCK)',
+                        style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Colors.black45, letterSpacing: 0.5),
+                      ),
+                      const SizedBox(height: 6),
+                      Wrap(
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: _booked.map((raw) {
+                          final b = raw as Map;
+                          final s = DateTime.tryParse(b['startDate']?.toString() ?? '')?.toLocal();
+                          final e = DateTime.tryParse(b['endDate']?.toString() ?? '')?.toLocal();
+                          final range = (s != null && e != null)
+                              ? '${shortFmt.format(s)} – ${shortFmt.format(e)}'
+                              : 'Booked';
+                          return Container(
+                            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                            decoration: BoxDecoration(
+                              color: UsrexoColors.navySoft,
+                              borderRadius: BorderRadius.circular(8),
+                            ),
+                            child: Text(
+                              '${b['code']} • $range',
+                              style: const TextStyle(fontSize: 11, fontWeight: FontWeight.w700, color: UsrexoColors.navy),
+                            ),
+                          );
+                        }).toList(),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
+                    const Text(
+                      'BLOCKED BY YOU',
+                      style: TextStyle(fontSize: 10, fontWeight: FontWeight.w800, color: Colors.black45, letterSpacing: 0.5),
+                    ),
+                    const SizedBox(height: 6),
+                    if (_blocked.isEmpty)
+                      const Padding(
+                        padding: EdgeInsets.symmetric(vertical: 14),
+                        child: Text(
+                          'No blocked dates yet. Your item is open for booking.',
+                          style: TextStyle(fontSize: 12, color: Colors.black54),
+                        ),
+                      )
+                    else
+                      ..._blocked.map((raw) {
+                        final item = raw as Map;
+                        final dt = DateTime.tryParse(item['date']?.toString() ?? '')?.toLocal();
+                        final reason = item['reason']?.toString() ?? 'Blocked';
+                        return Container(
+                          margin: const EdgeInsets.only(bottom: 6),
+                          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+                          decoration: BoxDecoration(
+                            color: UsrexoColors.ivory,
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(color: UsrexoColors.ivoryBorder),
+                          ),
+                          child: Row(
+                            children: [
+                              const Icon(Icons.event_busy_rounded, size: 16, color: UsrexoColors.orangeDeep),
+                              const SizedBox(width: 9),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      dt != null ? dayFmt.format(dt) : item['date'].toString(),
+                                      style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700, color: UsrexoColors.navy),
+                                    ),
+                                    Text(reason, style: const TextStyle(fontSize: 10.5, color: Colors.black54)),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                tooltip: 'Unblock date',
+                                onPressed: _saving ? null : () => _unblock(item['id'].toString()),
+                                icon: const Icon(Icons.delete_outline_rounded, size: 18, color: Colors.redAccent),
+                              ),
+                            ],
+                          ),
+                        );
+                      }),
+                  ],
+                ),
+              ),
+          ],
+        ),
+      ),
     );
   }
 }

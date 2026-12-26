@@ -2,6 +2,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:go_router/go_router.dart';
+import 'package:intl/intl.dart';
 import '../../../core/theme/usrexo_theme.dart';
 import '../../../core/widgets/common_widgets.dart';
 import '../../../core/widgets/location_picker_sheet.dart';
@@ -159,12 +160,72 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
               ),
               const SizedBox(height: 10),
 
-              // Category pills
+              // Category & Date pills
               SizedBox(
                 height: 34,
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   children: [
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: InputChip(
+                        avatar: Icon(
+                          Icons.date_range_rounded,
+                          size: 14,
+                          color: filter.hasDates ? Colors.white : UsrexoColors.orangeDeep,
+                        ),
+                        label: Text(
+                          filter.hasDates
+                              ? '${DateFormat('d MMM').format(filter.startDate!)} – ${DateFormat('d MMM').format(filter.endDate!)}'
+                              : 'Dates',
+                        ),
+                        selected: filter.hasDates,
+                        selectedColor: UsrexoColors.orange,
+                        backgroundColor: UsrexoColors.orangeSoft,
+                        side: BorderSide(
+                          color: filter.hasDates
+                              ? UsrexoColors.orange
+                              : UsrexoColors.orange.withValues(alpha: 0.4),
+                        ),
+                        showCheckmark: false,
+                        deleteIconColor: Colors.white,
+                        labelStyle: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                          color: filter.hasDates ? Colors.white : UsrexoColors.orangeDeep,
+                        ),
+                        onDeleted: filter.hasDates
+                            ? () => ref.read(searchFilterProvider.notifier).state =
+                                filter.copyWith(clearDates: true)
+                            : null,
+                        onPressed: () async {
+                          final now = DateTime.now();
+                          final today = DateTime(now.year, now.month, now.day);
+                          final picked = await showDateRangePicker(
+                            context: context,
+                            firstDate: today,
+                            lastDate: today.add(const Duration(days: 365)),
+                            initialDateRange: filter.hasDates
+                                ? DateTimeRange(start: filter.startDate!, end: filter.endDate!)
+                                : null,
+                            builder: (ctx, child) => Theme(
+                              data: Theme.of(ctx).copyWith(
+                                colorScheme: Theme.of(ctx).colorScheme.copyWith(
+                                      primary: UsrexoColors.navy,
+                                      secondary: UsrexoColors.orange,
+                                    ),
+                              ),
+                              child: child!,
+                            ),
+                          );
+                          if (picked == null || !mounted) return;
+                          ref.read(searchFilterProvider.notifier).state = filter.copyWith(
+                            startDate: picked.start,
+                            endDate: picked.end,
+                          );
+                        },
+                      ),
+                    ),
                     Padding(
                       padding: const EdgeInsets.only(right: 6),
                       child: ChoiceChip(
@@ -431,6 +492,13 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                 final hasWeeklyDeal = dailyPrice > 0 && weeklyPrice > 0 && weeklyPrice < dailyPrice * 7;
                                 final myId = mapVal(ref.watch(authProvider).user, 'id')?.toString();
                                 final isMine = myId != null && p['ownerId']?.toString() == myId;
+                                final isBookedNow = p['isBookedNow'] == true;
+                                final freeDt = p['nextAvailableDate'] != null
+                                    ? DateTime.tryParse(p['nextAvailableDate'].toString())?.toLocal()
+                                    : null;
+                                final bookedLabel = freeDt != null
+                                    ? 'Booked • Free ${DateFormat('d MMM').format(freeDt)}'
+                                    : 'Booked today';
 
                                 return Material(
                                   color: UsrexoColors.white,
@@ -569,9 +637,36 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
                                                                 ),
                                                               ],
                                                             ),
-                                                            Text(
-                                                              'Deposit ${formatINR(p['securityDeposit'] as num?)}',
-                                                              style: const TextStyle(fontSize: 10.5, color: Colors.black45),
+                                                            Row(
+                                                              children: [
+                                                                Flexible(
+                                                                  child: Text(
+                                                                    'Deposit ${formatINR(p['securityDeposit'] as num?)}',
+                                                                    maxLines: 1,
+                                                                    overflow: TextOverflow.ellipsis,
+                                                                    style: const TextStyle(fontSize: 10.5, color: Colors.black45),
+                                                                  ),
+                                                                ),
+                                                                if (isBookedNow) ...[
+                                                                  const SizedBox(width: 6),
+                                                                  Container(
+                                                                    padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1.5),
+                                                                    decoration: BoxDecoration(
+                                                                      color: const Color(0xFFFFFBEB),
+                                                                      borderRadius: BorderRadius.circular(5),
+                                                                      border: Border.all(color: const Color(0xFFFDE68A)),
+                                                                    ),
+                                                                    child: Text(
+                                                                      bookedLabel,
+                                                                      style: const TextStyle(
+                                                                        fontSize: 8.5,
+                                                                        fontWeight: FontWeight.w800,
+                                                                        color: Color(0xFF92400E),
+                                                                      ),
+                                                                    ),
+                                                                  ),
+                                                                ],
+                                                              ],
                                                             ),
                                                           ],
                                                         ),

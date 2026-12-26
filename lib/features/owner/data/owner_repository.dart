@@ -87,6 +87,26 @@ class OwnerRepository {
       _dio.patch('/owner/listings/$id/status', data: {'status': status});
 
   Future<void> deleteListing(String id) => _dio.delete('/owner/listings/$id');
+
+  Future<Map<String, dynamic>> fetchBlockedDates(String productId) async {
+    final res = await _dio.get('/owner/listings/$productId/blocked-dates');
+    return Map<String, dynamic>.from(res.data as Map);
+  }
+
+  Future<void> addBlockedDates(
+    String productId, {
+    required String startDate,
+    required String endDate,
+    String? reason,
+  }) =>
+      _dio.post('/owner/listings/$productId/blocked-dates', data: {
+        'startDate': startDate,
+        'endDate': endDate,
+        if (reason != null && reason.trim().isNotEmpty) 'reason': reason.trim(),
+      });
+
+  Future<void> removeBlockedDate(String productId, String dateId) =>
+      _dio.delete('/owner/listings/$productId/blocked-dates/$dateId');
 }
 
 final ownerRepositoryProvider = Provider<OwnerRepository>(
