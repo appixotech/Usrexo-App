@@ -281,7 +281,7 @@ class _BookingDetailScreenState extends ConsumerState<BookingDetailScreen> {
     final currentUserId = mapVal(ref.watch(authProvider).user, 'id')?.toString();
 
     return async.when(
-      loading: () => const Scaffold(body: Center(child: CircularProgressIndicator(color: UsrexoColors.navy))),
+      loading: () => const Scaffold(backgroundColor: UsrexoColors.ivory, body: UsrexoLoader(size: 64)),
       error: (_, __) => Scaffold(
         appBar: AppBar(),
         body: EmptyStateCard(

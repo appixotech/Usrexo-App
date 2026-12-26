@@ -131,7 +131,7 @@ class _ProductDetailScreenState extends ConsumerState<ProductDetailScreen> {
     final currentUserId = mapVal(ref.watch(authProvider).user, 'id')?.toString();
 
     return detailAsync.when(
-      loading: () => const Scaffold(body: Center(child: CircularProgressIndicator(color: UsrexoColors.navy))),
+      loading: () => const Scaffold(backgroundColor: UsrexoColors.ivory, body: UsrexoLoader(size: 64)),
       error: (_, __) => Scaffold(
         appBar: AppBar(),
         body: EmptyStateCard(

@@ -107,7 +107,7 @@ class _BookingsListScreenState extends ConsumerState<BookingsListScreen> {
     final async = ref.watch(asOwner ? ownerBookingsProvider : renterBookingsProvider);
 
     return async.when(
-      loading: () => const Center(child: CircularProgressIndicator(color: UsrexoColors.navy)),
+      loading: () => const UsrexoLoader(size: 60),
       error: (_, __) => EmptyStateCard(
         icon: Icons.error_outline_rounded,
         title: 'Could not load bookings',

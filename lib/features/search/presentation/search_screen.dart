@@ -355,7 +355,7 @@ class _SearchScreenState extends ConsumerState<SearchScreen> {
         // Results area
         Expanded(
           child: resultsAsync.when(
-            loading: () => const Center(child: CircularProgressIndicator(color: UsrexoColors.navy)),
+            loading: () => const UsrexoLoader(size: 60),
             error: (_, __) => EmptyStateCard(
               icon: Icons.wifi_off_rounded,
               title: 'Could not load results',

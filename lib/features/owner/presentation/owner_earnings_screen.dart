@@ -142,7 +142,7 @@ class _OwnerEarningsScreenState extends ConsumerState<OwnerEarningsScreen> {
     final dateFmt = DateFormat('d MMM yyyy');
 
     return payoutsAsync.when(
-      loading: () => const Center(child: CircularProgressIndicator(color: UsrexoColors.navy)),
+      loading: () => const UsrexoLoader(size: 60),
       error: (_, __) => EmptyStateCard(
         icon: Icons.cloud_off_rounded,
         title: 'Could not load earnings',

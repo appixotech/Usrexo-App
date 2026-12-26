@@ -147,7 +147,7 @@ class _ChatListScreenState extends ConsumerState<ChatListScreen> {
     final myId = mapVal(ref.watch(authProvider).user, 'id')?.toString();
 
     return async.when(
-      loading: () => const Center(child: CircularProgressIndicator(color: UsrexoColors.navy)),
+      loading: () => const UsrexoLoader(size: 60),
       error: (_, __) => EmptyStateCard(
         icon: Icons.chat_bubble_outline_rounded,
         title: 'Could not load messages',
@@ -833,7 +833,7 @@ class _ChatRoomScreenState extends ConsumerState<ChatRoomScreen> {
           // Message stream with date dividers & timestamps
           Expanded(
             child: !_historyLoaded
-                ? const Center(child: CircularProgressIndicator(color: UsrexoColors.navy))
+                ? const UsrexoLoader(size: 56)
                 : _historyError != null
                     ? EmptyStateCard(
                         icon: Icons.cloud_off_rounded,

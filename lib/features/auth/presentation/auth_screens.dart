@@ -33,9 +33,8 @@ class SplashScreen extends StatelessWidget {
                     fontSize: 14,
                     fontWeight: FontWeight.w500),
               ),
-              const SizedBox(height: 30),
-              const CircularProgressIndicator(
-                  color: UsrexoColors.orange, strokeWidth: 2.5),
+              const SizedBox(height: 32),
+              const UsrexoLoader(dark: true, size: 58),
             ],
           ),
         ),
@@ -749,7 +748,8 @@ class _LoginOtpScreenState extends ConsumerState<LoginOtpScreen> {
                             child: Text.rich(
                               TextSpan(
                                 text: 'By continuing, you agree to Usrexo ',
-                                style: const TextStyle(fontSize: 11, color: Colors.black45),
+                                style: const TextStyle(
+                                    fontSize: 11, color: Colors.black45),
                                 children: [
                                   TextSpan(
                                     text: 'Terms',

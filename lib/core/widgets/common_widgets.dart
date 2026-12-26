@@ -1,3 +1,4 @@
+import 'dart:math' as math;
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
@@ -164,4 +165,166 @@ class EmptyStateCard extends StatelessWidget {
       ),
     );
   }
+}
+
+/// Branded native-speed loading indicator featuring the Usrexo ribbon mark
+/// gently breathing inside a rotating navy-to-amber gradient arc.
+class UsrexoLoader extends StatefulWidget {
+  final double size;
+  final bool dark;
+  final String? label;
+
+  const UsrexoLoader({
+    super.key,
+    this.size = 64,
+    this.dark = false,
+    this.label,
+  });
+
+  @override
+  State<UsrexoLoader> createState() => _UsrexoLoaderState();
+}
+
+class _UsrexoLoaderState extends State<UsrexoLoader> with SingleTickerProviderStateMixin {
+  late final AnimationController _ctrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1350),
+    )..repeat();
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.size;
+    final markSize = s * 0.50;
+    final assetPath = widget.dark
+        ? 'assets/images/usrexo-mark-dark.png'
+        : 'assets/images/usrexo-mark.png';
+
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          AnimatedBuilder(
+            animation: _ctrl,
+            builder: (_, child) {
+              final angle = _ctrl.value * 2 * math.pi;
+              // Smooth breathing pulse synced to one full rotation
+              final pulse = 0.93 + 0.09 * (0.5 + 0.5 * math.sin(angle));
+              return SizedBox(
+                width: s,
+                height: s,
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    Container(
+                      width: s * 0.84,
+                      height: s * 0.84,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: widget.dark
+                            ? Colors.white.withValues(alpha: 0.06)
+                            : UsrexoColors.white,
+                        boxShadow: widget.dark
+                            ? null
+                            : [
+                                BoxShadow(
+                                  color: UsrexoColors.navy.withValues(alpha: 0.06),
+                                  blurRadius: 14,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                      ),
+                    ),
+                    Transform.rotate(
+                      angle: angle,
+                      child: CustomPaint(
+                        size: Size.square(s),
+                        painter: _UsrexoArcPainter(dark: widget.dark),
+                      ),
+                    ),
+                    Transform.scale(
+                      scale: pulse,
+                      child: child,
+                    ),
+                  ],
+                ),
+              );
+            },
+            child: Image.asset(
+              assetPath,
+              width: markSize,
+              height: markSize,
+              fit: BoxFit.contain,
+            ),
+          ),
+          if (widget.label != null && widget.label!.trim().isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Text(
+              widget.label!,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: widget.dark ? Colors.white70 : Colors.black54,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _UsrexoArcPainter extends CustomPainter {
+  final bool dark;
+  const _UsrexoArcPainter({required this.dark});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const stroke = 3.2;
+    final rect = Offset(stroke / 2, stroke / 2) &
+        Size(size.width - stroke, size.height - stroke);
+
+    // Subtle background ring track
+    final trackPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..color = dark
+          ? Colors.white.withValues(alpha: 0.14)
+          : UsrexoColors.ivoryBorder;
+    canvas.drawArc(rect, 0, 2 * math.pi, false, trackPaint);
+
+    // Smooth gradient spinning arc (Navy/White -> Brand Amber)
+    final primary = dark ? Colors.white : UsrexoColors.navy;
+    final arcPaint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = stroke
+      ..strokeCap = StrokeCap.round
+      ..shader = SweepGradient(
+        startAngle: 0,
+        endAngle: math.pi * 1.45,
+        colors: [
+          primary.withValues(alpha: 0.05),
+          primary,
+          UsrexoColors.orange,
+        ],
+        stops: const [0.0, 0.55, 1.0],
+      ).createShader(rect);
+
+    canvas.drawArc(rect, 0, math.pi * 1.35, false, arcPaint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _UsrexoArcPainter oldDelegate) =>
+      oldDelegate.dark != dark;
 }

@@ -75,7 +75,7 @@ class NotificationsScreen extends ConsumerWidget {
         ],
       ),
       body: async.when(
-        loading: () => const Center(child: CircularProgressIndicator(color: UsrexoColors.navy)),
+        loading: () => const UsrexoLoader(size: 60),
         error: (_, __) => EmptyStateCard(
           icon: Icons.notifications_off_outlined,
           title: 'Could not load notifications',

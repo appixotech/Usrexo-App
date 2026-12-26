@@ -958,7 +958,7 @@ class _PaymentHistoryScreenState extends ConsumerState<PaymentHistoryScreen> {
         title: const Text('Payment History', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: UsrexoColors.navy)),
       ),
       body: async.when(
-        loading: () => const Center(child: CircularProgressIndicator(color: UsrexoColors.navy)),
+        loading: () => const UsrexoLoader(size: 60),
         error: (_, __) => EmptyStateCard(
           icon: Icons.cloud_off_rounded,
           title: 'Could not load payments',
@@ -1685,7 +1685,7 @@ class _MyReviewsScreenState extends ConsumerState<MyReviewsScreen> {
         title: const Text('My Reviews', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800, color: UsrexoColors.navy)),
       ),
       body: async.when(
-        loading: () => const Center(child: CircularProgressIndicator(color: UsrexoColors.navy)),
+        loading: () => const UsrexoLoader(size: 60),
         error: (_, __) => EmptyStateCard(
           icon: Icons.cloud_off_rounded,
           title: 'Could not load reviews',
